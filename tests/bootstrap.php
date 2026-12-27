@@ -1,0 +1,114 @@
+<?php
+
+namespace Druidvav\AuthBundle\Tests;
+
+use Druidvav\AuthBundle\Contract\AuthUserInterface;
+use RuntimeException;
+
+require $argv[1] ?? dirname(__DIR__) . '/vendor/autoload.php';
+
+spl_autoload_register(static function (string $class): void {
+    $prefix = 'Druidvav\\AuthBundle\\';
+    if (!str_starts_with($class, $prefix)) {
+        return;
+    }
+
+    $path = dirname(__DIR__) . '/src/' . str_replace('\\', '/', substr($class, strlen($prefix))) . '.php';
+    if (is_file($path)) {
+        require $path;
+    }
+}, prepend: true);
+
+class TestUser implements AuthUserInterface
+{
+    public ?int $id = 15;
+    public string $email = 'account@example.com';
+    public bool $emailConfirmed = false;
+    public string $password = 'stored-password-hash';
+    public bool $loginAllowed = true;
+
+    public function getId(): ?int
+    {
+        return $this->id;
+    }
+
+    public function getEmail(): string
+    {
+        return $this->email;
+    }
+
+    public function getLocale(): string
+    {
+        return 'en';
+    }
+
+    public function getPassword(): string
+    {
+        return $this->password;
+    }
+
+    public function isEmailConfirmed(): bool
+    {
+        return $this->emailConfirmed;
+    }
+
+    public function isLoginAllowed(): bool
+    {
+        return $this->loginAllowed;
+    }
+
+    public function setEmail(string $email): self
+    {
+        $this->email = $email;
+
+        return $this;
+    }
+
+    public function setEmailConfirmed(bool $confirmed): self
+    {
+        $this->emailConfirmed = $confirmed;
+
+        return $this;
+    }
+
+    public function setPassword(string $password): self
+    {
+        $this->password = $password;
+
+        return $this;
+    }
+
+    public function getUserIdentifier(): string
+    {
+        return $this->email;
+    }
+
+    public function getRoles(): array
+    {
+        return ['ROLE_USER'];
+    }
+
+    public function eraseCredentials(): void {}
+}
+
+function check(bool $condition, string $message): void
+{
+    if (!$condition) {
+        throw new RuntimeException($message);
+    }
+}
+
+function expectException(string $exception, callable $action, string $message): void
+{
+    try {
+        $action();
+    } catch (\Throwable $error) {
+        if ($error instanceof $exception) {
+            return;
+        }
+
+        throw new RuntimeException($message, previous: $error);
+    }
+
+    throw new RuntimeException($message);
+}

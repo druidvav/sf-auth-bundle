@@ -6,60 +6,14 @@ use Druidvav\AuthBundle\DvAuthBundle;
 use Druidvav\AuthBundle\Email\AccountLinkSigner;
 use Druidvav\AuthBundle\Email\SignedAccountLink;
 use InvalidArgumentException;
-use RuntimeException;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\PropertyAccess\PropertyAccess;
 use Symfony\Component\Security\Core\Signature\Exception\ExpiredSignatureException;
 use Symfony\Component\Security\Core\Signature\Exception\InvalidSignatureException;
 use Symfony\Component\Security\Core\Signature\SignatureHasher;
-use Symfony\Component\Security\Core\User\UserInterface;
 
-require $argv[1] ?? dirname(__DIR__) . '/vendor/autoload.php';
-require_once dirname(__DIR__) . '/src/Email/SignedAccountLink.php';
-require_once dirname(__DIR__) . '/src/Email/AccountLinkSigner.php';
-
-final class TestUser implements UserInterface
-{
-    public ?int $id = 15;
-    public string $email = 'account@example.com';
-    public bool $emailConfirmed = false;
-    public string $password = 'stored-password-hash';
-
-    public function getUserIdentifier(): string
-    {
-        return $this->email;
-    }
-
-    public function getRoles(): array
-    {
-        return ['ROLE_USER'];
-    }
-
-    public function eraseCredentials(): void {}
-}
-
-function check(bool $condition, string $message): void
-{
-    if (!$condition) {
-        throw new RuntimeException($message);
-    }
-}
-
-function expectException(string $exception, callable $action, string $message): void
-{
-    try {
-        $action();
-    } catch (\Throwable $error) {
-        if ($error instanceof $exception) {
-            return;
-        }
-
-        throw new RuntimeException($message, previous: $error);
-    }
-
-    throw new RuntimeException($message);
-}
+require __DIR__ . '/bootstrap.php';
 
 $accessor = PropertyAccess::createPropertyAccessor();
 $secret = 'isolated-account-link-test-secret';
@@ -141,6 +95,10 @@ foreach ([
         $properties,
         hash_hmac('sha256', 'druidvav/auth-bundle:account-link:' . $purpose, $secret, true),
     );
+    $expires = time() + 60;
+    $legacy = $expires . '-' . $hasher->computeSignatureHash($user, $expires);
+    $verify($user, $legacy);
+
     $expires = time() - 60;
     $expired = $expires . '-' . $hasher->computeSignatureHash($user, $expires);
     expectException(ExpiredSignatureException::class, fn () => $verify($user, $expired), 'Expired link accepted.');

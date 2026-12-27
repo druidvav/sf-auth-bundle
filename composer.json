@@ -15,5 +15,8 @@
         "symfony/security-core": "^7.4 || ^8.0",
         "symfony/security-http": "^7.4 || ^8.0",
         "symfony/twig-bundle": "^7.4 || ^8.0"
+    },
+    "suggest": {
+        "doctrine/orm": "Required for the Doctrine-backed UserProvider."
     }
 }

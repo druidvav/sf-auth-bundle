@@ -4,6 +4,9 @@ namespace Druidvav\AuthBundle;
 
 use Druidvav\AuthBundle\Email\AccountEmailFactory;
 use Druidvav\AuthBundle\Email\AccountLinkSigner;
+use Druidvav\AuthBundle\Email\AuthMailer;
+use Druidvav\AuthBundle\Security\PasswordGenerator;
+use Druidvav\AuthBundle\Security\UserChecker;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -37,6 +40,9 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
     {
         $services = $configurator->services();
         $services->set(AccountEmailFactory::class)->autowire()->autoconfigure();
+        $services->set(AuthMailer::class)->autowire()->autoconfigure();
+        $services->set(PasswordGenerator::class);
+        $services->set(UserChecker::class);
         $services->set(AccountLinkSigner::class)->args([
             service('property_accessor'),
             '%kernel.secret%',

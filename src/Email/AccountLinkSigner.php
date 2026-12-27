@@ -3,11 +3,11 @@
 namespace Druidvav\AuthBundle\Email;
 
 use DateTimeImmutable;
+use Druidvav\AuthBundle\Contract\AuthUserInterface;
 use InvalidArgumentException;
 use Symfony\Component\PropertyAccess\PropertyAccessorInterface;
 use Symfony\Component\Security\Core\Signature\Exception\InvalidSignatureException;
 use Symfony\Component\Security\Core\Signature\SignatureHasher;
-use Symfony\Component\Security\Core\User\UserInterface;
 
 final readonly class AccountLinkSigner
 {
@@ -18,7 +18,7 @@ final readonly class AccountLinkSigner
     private SignatureHasher $restoreHasher;
 
     public function __construct(
-        private PropertyAccessorInterface $propertyAccessor,
+        PropertyAccessorInterface $propertyAccessor,
         #[\SensitiveParameter] string $secret,
         private int $activationLifetime = self::DEFAULT_ACTIVATION_LIFETIME,
         private int $restoreLifetime = self::DEFAULT_RESTORE_LIFETIME,
@@ -43,30 +43,30 @@ final readonly class AccountLinkSigner
         );
     }
 
-    public function activation(UserInterface $user): SignedAccountLink
+    public function activation(AuthUserInterface $user): SignedAccountLink
     {
         $this->requireUnconfirmedEmail($user);
 
         return $this->issue($this->activationHasher, $user, $this->activationLifetime);
     }
 
-    public function restore(UserInterface $user): SignedAccountLink
+    public function restore(AuthUserInterface $user): SignedAccountLink
     {
         return $this->issue($this->restoreHasher, $user, $this->restoreLifetime);
     }
 
-    public function verifyActivation(UserInterface $user, string $token): void
+    public function verifyActivation(AuthUserInterface $user, string $token): void
     {
         $this->requireUnconfirmedEmail($user);
         $this->verify($this->activationHasher, $user, $token);
     }
 
-    public function verifyRestore(UserInterface $user, string $token): void
+    public function verifyRestore(AuthUserInterface $user, string $token): void
     {
         $this->verify($this->restoreHasher, $user, $token);
     }
 
-    private function issue(SignatureHasher $hasher, UserInterface $user, int $lifetime): SignedAccountLink
+    private function issue(SignatureHasher $hasher, AuthUserInterface $user, int $lifetime): SignedAccountLink
     {
         $this->requireUserId($user);
 
@@ -76,7 +76,7 @@ final readonly class AccountLinkSigner
         return new SignedAccountLink($expires . '-' . $hash, new DateTimeImmutable('@' . $expires));
     }
 
-    private function verify(SignatureHasher $hasher, UserInterface $user, string $token): void
+    private function verify(SignatureHasher $hasher, AuthUserInterface $user, string $token): void
     {
         $this->requireUserId($user);
 
@@ -92,17 +92,16 @@ final readonly class AccountLinkSigner
         $hasher->verifySignatureHash($user, $expires, $parts[2]);
     }
 
-    private function requireUnconfirmedEmail(UserInterface $user): void
+    private function requireUnconfirmedEmail(AuthUserInterface $user): void
     {
-        if ($this->propertyAccessor->getValue($user, 'emailConfirmed') !== false) {
+        if ($user->isEmailConfirmed()) {
             throw new InvalidSignatureException('Email address is already confirmed.');
         }
     }
 
-    private function requireUserId(UserInterface $user): void
+    private function requireUserId(AuthUserInterface $user): void
     {
-        $id = $this->propertyAccessor->getValue($user, 'id');
-        if ($id === null || $id === '') {
+        if ($user->getId() === null) {
             throw new InvalidSignatureException('A user ID is required for an account link.');
         }
     }
