@@ -1,0 +1,18 @@
+{% extends "email/email.html.twig" %}
+
+{% block body %}
+    <h3>
+        Ձեր էլ.փոստի հասցեն փոփոխվել է
+    </h3>
+    <p>
+        Հաստատեք ձեր անձնական էջի էլ.փոստի հասցեի փոփոխությունը {{ 'project.domain'|trans }} կայքում։
+        Եթե ​​դուք չեք կատարել փոփոխությունը, անպայման դիմեք մեր աջակցության ծառայությանը
+        <a href="mailto:{{ support_email }}">{{ support_email }}</a> հասցեով։
+    </p>
+    <p><a href="{{ url('user-confirm', { id : user.id, token: token.token }) }}?{{ utm_params }}"
+          class="btn-primary">Հաստատել էլեկտրոնային հասցեն</a></p>
+    <p>
+        Логин: {{ user.email }}<br />
+        Пароль: նշվել է գրանցման ժամանակ
+    </p>
+{% endblock %}

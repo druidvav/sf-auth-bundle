@@ -1,0 +1,19 @@
+{
+    "name": "druidvav/auth-bundle",
+    "description": "Shared Symfony account authentication and transactional email",
+    "type": "symfony-bundle",
+    "license": "proprietary",
+    "autoload": {
+        "psr-4": { "Druidvav\\AuthBundle\\": "src/" }
+    },
+    "require": {
+        "php": "^8.4",
+        "druidvav/email-bundle": "^3.2",
+        "symfony/dependency-injection": "^7.4 || ^8.0",
+        "symfony/http-kernel": "^7.4 || ^8.0",
+        "symfony/property-access": "^7.4 || ^8.0",
+        "symfony/security-core": "^7.4 || ^8.0",
+        "symfony/security-http": "^7.4 || ^8.0",
+        "symfony/twig-bundle": "^7.4 || ^8.0"
+    }
+}

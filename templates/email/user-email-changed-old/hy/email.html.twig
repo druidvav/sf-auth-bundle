@@ -1,0 +1,10 @@
+{% extends "email/email.html.twig" %}
+
+{% block body %}
+    <h3>
+        Ձեր էլ.փոստի հասցեն փոփոխվեց
+    </h3>
+    <p>
+        Ձեր անձնական էջի էլեկտրոնային հասցեն {{ 'project.domain'|trans }} կայքում փոխվել է {{ user.email }}:
+    </p>
+{% endblock %}

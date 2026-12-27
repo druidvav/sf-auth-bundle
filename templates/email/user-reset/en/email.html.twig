@@ -1,0 +1,14 @@
+{% extends "email/email.html.twig" %}
+
+{% block body %}
+    <h3>
+        Your password has been changed
+    </h3>
+    <p>
+        Your account for {{ 'project.domain'|trans }} website has been changed.
+    </p>
+    <p>
+        Login: {{ user.email }}<br />
+        Password: as used in password reset form
+    </p>
+{% endblock %}

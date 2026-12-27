@@ -1,0 +1,13 @@
+{% extends "email/email.html.twig" %}
+
+{% block body %}
+    <p>
+        There's been password recovery request for your account on {{ 'project.domain'|trans }}.
+        If it was you, please click the link below to change your password:
+    </p>
+    <p><a href="{{ url('user-password-set', { id : user.id, token: token.token }) }}?{{ utm_params }}"
+          class="btn-primary">Set new password</a></p>
+    <p>
+        If it wasn't you, please ignore this message.
+    </p>
+{% endblock %}

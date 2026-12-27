@@ -1,0 +1,12 @@
+{% extends "email/email.html.twig" %}
+
+{% block body %}
+    <h3>
+        Вы успешно зарегистрировались на {{ 'project.domain'|trans }}!
+    </h3>
+    <p>
+        Чтобы завершить регистрацию и начать работу с сервисом, подтвердите адрес электронной почты:
+    </p>
+    <p><a href="{{ url('user-confirm', { id : user.id, token: token.token }) }}?{{ utm_params }}"
+          class="btn-primary">Подтвердить электронную почту</a></p>
+{% endblock %}

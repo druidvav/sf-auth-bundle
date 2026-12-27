@@ -1,0 +1,13 @@
+{% extends "email/email.html.twig" %}
+
+{% block body %}
+    <p>
+        На сайте {{ 'project.domain'|trans }} было запрошено восстановление пароля к вашей учётной записи.
+        Если это были вы, то обновить свой пароль вы можете с помощью перехода по ссылке:
+    </p>
+    <p><a href="{{ url('user-password-set', { id : user.id, token: token.token }) }}?{{ utm_params }}"
+          class="btn-primary">Установить новый пароль</a></p>
+    <p>
+        Если же это были не вы - просто проигнорируйте это сообщение.
+    </p>
+{% endblock %}

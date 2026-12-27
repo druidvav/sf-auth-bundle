@@ -1,0 +1,14 @@
+{% extends "email/email.html.twig" %}
+
+{% block body %}
+    <h3>
+        Admin has changed your access password
+    </h3>
+    <p>
+        Admin has changed your access password for {{ 'project.domain'|trans }} website.
+    </p>
+    <p>
+        Login: {{ user.email }}<br />
+        Password: {{ password }}
+    </p>
+{% endblock %}
