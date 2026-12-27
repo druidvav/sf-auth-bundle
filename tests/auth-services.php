@@ -9,11 +9,13 @@ use Druidvav\AuthBundle\DvAuthBundle;
 use Druidvav\AuthBundle\Email\AccountEmailFactory;
 use Druidvav\AuthBundle\Email\AccountLinkSigner;
 use Druidvav\AuthBundle\Email\AuthMailer;
+use Druidvav\AuthBundle\Email\EmailContext;
 use Druidvav\AuthBundle\Security\PasswordGenerator;
 use Druidvav\AuthBundle\Security\ProgrammaticLogin;
 use Druidvav\AuthBundle\Security\UserChecker;
 use Druidvav\AuthBundle\Security\UserProvider;
 use Druidvav\DvEmailBundle\Message\Message;
+use LogicException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\PropertyAccess\PropertyAccess;
@@ -37,6 +39,8 @@ foreach ([ProgrammaticLogin::class, UserProvider::class] as $service) {
 }
 
 $user = new TestUser();
+$unconfiguredFactory = new AccountEmailFactory(null);
+expectException(LogicException::class, fn () => $unconfiguredFactory->passwordReset($user), 'Email creation was accepted without email configuration.');
 $repository = new class ($user) implements AuthUserRepositoryInterface {
     public function __construct(private TestUser $user) {}
 
@@ -105,7 +109,8 @@ $passwordGenerator = new PasswordGenerator();
 check(preg_match('/\A[0-9a-f]{16}\z/', $passwordGenerator->generate()) === 1, 'Unexpected generated password format.');
 
 $signer = new AccountLinkSigner(PropertyAccess::createPropertyAccessor(), 'isolated-auth-mailer-test-secret');
-$factory = new AccountEmailFactory();
+$emailContext = new EmailContext('Example', 'example.com', 'support@example.com');
+$factory = new AccountEmailFactory($emailContext);
 $factory->setDvEmailLocator(new ServiceLocator(['default' => static fn () => new Message()]));
 $mailer = new AuthMailer($factory, $signer);
 
@@ -126,7 +131,8 @@ expectException(
 $restore = $mailer->restore($user);
 check($restore->getTemplate() === 'user-restore/en', 'User locale was not used.');
 $signer->verifyRestore($user, $restore->getValue('token')->token);
-check($mailer->passwordReset($user, 'ru')->getTemplate() === 'user-reset/ru', 'Incorrect password reset template.');
+$reset = $mailer->passwordReset($user, 'ru');
+check($reset->getTemplate() === 'user-reset/ru', 'Incorrect password reset template.');
 
 $notice = $mailer->changedToNewEmail($user);
 check($notice->getTemplate() === 'user-email-changed/en', 'Incorrect email change template.');
@@ -139,5 +145,9 @@ check($oldAddress->getTo() === 'old@example.com', 'Old address notice was addres
 $adminPassword = $mailer->passwordSetByAdmin($user, 'temporary-password');
 check($adminPassword->getTemplate() === 'user-password-admin/en', 'Incorrect admin password template.');
 check($adminPassword->getValue('password') === 'temporary-password', 'Admin password was omitted.');
+
+foreach ([$registration, $preview, $restore, $reset, $notice, $oldAddress, $adminPassword] as $message) {
+    check($message->getValue('email_context') === $emailContext, 'Email context was omitted.');
+}
 
 echo "Auth service checks passed.\n";

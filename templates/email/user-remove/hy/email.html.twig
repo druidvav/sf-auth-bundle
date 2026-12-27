@@ -1,0 +1,16 @@
+{% extends "email/email.html.twig" %}
+
+{% block body %}
+    <h3>
+        Ձեր անձնական էջը շուտով կջնջվի
+    </h3>
+    <p>
+        Դուք հայցում եք ներկայացրել ամբողջությամբ ջնջել ձեր {{ user.email }} անձնական էջը {{ email_context.projectDomain }} կայքում:
+    </p>
+    <p>
+        Ձեր հաշիվը ջնջվելու է {{ user.awaitsDeletionAt|date('Y-m-d H:i') }}.
+    </p>
+    <p>
+        Եթե փոշմանել եք, անցեք այս <a href="{{ url('user-remove') }}">հղումով</a>.
+    </p>
+{% endblock %}

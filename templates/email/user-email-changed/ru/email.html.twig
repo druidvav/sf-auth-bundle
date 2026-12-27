@@ -5,9 +5,9 @@
         Ваш адрес электронной почты изменён
     </h3>
     <p>
-        Подтвердите изменение адреса e-mail для вашей учётной записи на сайте {{ 'project.domain'|trans }}
+        Подтвердите изменение адреса e-mail для вашей учётной записи на сайте {{ email_context.projectDomain }}
         Если изменение сделали не Вы - обязательно обратитесь в нашу службу поддержки
-        по адресу <a href="mailto:{{ support_email }}">{{ support_email }}</a>.
+        по адресу <a href="mailto:{{ email_context.supportEmail }}">{{ email_context.supportEmail }}</a>.
     </p>
     <p><a href="{{ url('user-confirm', { id : user.id, token: token.token }) }}?{{ utm_params }}"
           class="btn-primary">Подтвердить электронную почту</a></p>

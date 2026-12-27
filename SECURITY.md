@@ -2,16 +2,12 @@
 
 ## Провайдер пользователей
 
-`Druidvav\AuthBundle\Security\UserProvider` загружает пользователя по email при входе и по ID при восстановлении сессии. Репозиторий реализует `Druidvav\AuthBundle\Contract\AuthUserRepositoryInterface` и возвращает `null`, если пользователь не найден. При смене алгоритма хеширования провайдер сохраняет новый хеш в транзакции Doctrine ORM. Для провайдера установите `doctrine/orm` и зарегистрируйте сервис в приложении.
-
-Пример для `config/services.yaml` с включённым autowire для менеджера сущностей.
+`Druidvav\AuthBundle\Security\UserProvider` загружает пользователя по email при входе и по ID при восстановлении сессии. Репозиторий реализует `Druidvav\AuthBundle\Contract\AuthUserRepositoryInterface` и возвращает `null`, если пользователь не найден. При смене алгоритма хеширования провайдер сохраняет новый хеш в транзакции Doctrine ORM. Для провайдера установите `doctrine/orm` и укажите класс пользователя и идентификатор сервиса репозитория в `config/packages/dv_auth.yaml`. Оба параметра задаются вместе.
 
 ```yaml
-services:
-    Druidvav\AuthBundle\Security\UserProvider:
-        arguments:
-            $repository: '@App\Repository\UserRepository'
-            $userClass: 'App\Entity\User'
+dv_auth:
+    user_class: App\Entity\User
+    user_repository: App\Repository\UserRepository
 ```
 
 Пример для `config/packages/security.yaml`. Добавьте параметры к действующему firewall.
@@ -27,20 +23,40 @@ security:
             user_checker: Druidvav\AuthBundle\Security\UserChecker
 ```
 
-`UserChecker` проверяет `isLoginAllowed()` до входа. Приложение может расширить его и переопределить `checkPostAuth()`. `PasswordGenerator::generate()` возвращает строку из 16 шестнадцатеричных символов.
+`UserChecker` проверяет `isLoginAllowed()` до входа. Для действий после успешного входа через firewall используйте событие `Symfony\Component\Security\Http\Event\LoginSuccessEvent`. `PasswordGenerator::generate()` возвращает строку из 16 шестнадцатеричных символов.
 
 ## Программный вход
 
 Сервис `Druidvav\AuthBundle\Security\ProgrammaticLogin` используется там, где приложение уже подтвердило личность пользователя. Вызывающий код выполняет эту проверку до вызова `authenticate()`. Например, приложение проверяет ответ OAuth-провайдера или завершает регистрацию.
 
-Приложение передаёт сервису имя firewall, его `UserCheckerInterface`, хранилище токенов и стандартный `RememberMeHandlerInterface` Symfony. Сервис вызывает `checkPreAuth()` до установки токена и преобразует `DisabledException` в `UserNotFoundException`. По умолчанию `authenticate($user)` не выпускает cookie. При вызове `authenticate($user, rememberMe: true)` обработчик создаёт remember-me cookie по настройкам firewall текущего запроса.
-
-Зарегистрируйте сервис в `config/services.yaml`. Пример предполагает включённый autowire.
+Укажите имя firewall в `config/packages/dv_auth.yaml`. Бандл подключит хранилище токенов Symfony, стандартный обработчик remember-me и свой `Druidvav\AuthBundle\Security\UserChecker`. Программный вход устанавливает токен напрямую и не отправляет `LoginSuccessEvent`.
 
 ```yaml
-services:
-    Druidvav\AuthBundle\Security\ProgrammaticLogin:
-        arguments:
-            $userChecker: '@Druidvav\AuthBundle\Security\UserChecker'
-            $firewallName: 'main'
+dv_auth:
+    firewall: main
+```
+
+Сервис вызывает `checkPreAuth()` до установки токена и преобразует `DisabledException` в `UserNotFoundException`. По умолчанию `authenticate($user)` не выпускает cookie. При вызове `authenticate($user, rememberMe: true)` обработчик создаёт remember-me cookie по настройкам firewall текущего запроса.
+
+## Удаление аккаунта
+
+Удаление выключено по умолчанию. Для включения задайте `account_deletion: true` в `config/packages/dv_auth.yaml` вместе с `user_class` и `user_repository`. Класс пользователя реализует `Druidvav\AuthBundle\Contract\DeletableUserInterface`, а репозиторий реализует `Druidvav\AuthBundle\Contract\AccountDeletionRepositoryInterface`.
+
+```yaml
+dv_auth:
+    user_class: App\Entity\User
+    user_repository: App\Repository\UserRepository
+    account_deletion: true
+```
+
+Внедрите сервис `Druidvav\AuthBundle\Deletion\AccountDeletion` в обработчики приложения. Метод `schedule($user)` планирует удаление через неделю и отправляет уведомление по email. Метод `cancel($user)` отменяет запланированное удаление. При отключённой функции попытки запланировать или отменить удаление завершаются исключением.
+
+Когда удаление включено, бандл регистрирует команду `symfony console dv-auth:delete-due-accounts`. Настройте её периодический запуск в планировщике приложения или через cron. Команда вызывает `deleteDueAccounts($logger)`, а фактическое удаление выполняет репозиторий.
+
+Для показа ссылки в интерфейсе передайте параметр контейнера `dv_auth.account_deletion` в Twig через `config/packages/twig.yaml`.
+
+```yaml
+twig:
+    globals:
+        account_deletion: '%dv_auth.account_deletion%'
 ```

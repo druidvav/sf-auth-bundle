@@ -5,9 +5,9 @@
         Your email has been updated
     </h3>
     <p>
-        Please confirm your email change for your account on {{ 'project.domain'|trans }} website.
+        Please confirm your email change for your account on {{ email_context.projectDomain }} website.
         If you have not changed it - please contact our Support Team
-        <a href="mailto:{{ support_email }}">{{ support_email }}</a>.
+        <a href="mailto:{{ email_context.supportEmail }}">{{ email_context.supportEmail }}</a>.
     </p>
     <p><a href="{{ url('user-confirm', { id : user.id, token: token.token }) }}?{{ utm_params }}"
           class="btn-primary">Confirm email</a></p>

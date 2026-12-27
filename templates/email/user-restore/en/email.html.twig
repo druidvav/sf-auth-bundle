@@ -2,7 +2,7 @@
 
 {% block body %}
     <p>
-        There's been password recovery request for your account on {{ 'project.domain'|trans }}.
+        There's been password recovery request for your account on {{ email_context.projectDomain }}.
         If it was you, please click the link below to change your password:
     </p>
     <p><a href="{{ url('user-password-set', { id : user.id, token: token.token }) }}?{{ utm_params }}"

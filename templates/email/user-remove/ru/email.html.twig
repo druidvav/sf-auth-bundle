@@ -1,0 +1,16 @@
+{% extends "email/email.html.twig" %}
+
+{% block body %}
+    <h3>
+        Ваша учетная запись скоро будет удалена
+    </h3>
+    <p>
+        Вы запросили полное удаление учетной записи {{ user.email }} на сайте {{ email_context.projectDomain }}.
+    </p>
+    <p>
+        Ваша учетная запись будет удалена {{ user.awaitsDeletionAt|date('Y-m-d H:i') }}.
+    </p>
+    <p>
+        Если вы передумали, перейдите по <a href="{{ url('user-remove') }}">ссылке</a>.
+    </p>
+{% endblock %}

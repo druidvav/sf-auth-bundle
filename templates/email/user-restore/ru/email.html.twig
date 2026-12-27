@@ -2,7 +2,7 @@
 
 {% block body %}
     <p>
-        На сайте {{ 'project.domain'|trans }} было запрошено восстановление пароля к вашей учётной записи.
+        На сайте {{ email_context.projectDomain }} было запрошено восстановление пароля к вашей учётной записи.
         Если это были вы, то обновить свой пароль вы можете с помощью перехода по ссылке:
     </p>
     <p><a href="{{ url('user-password-set', { id : user.id, token: token.token }) }}?{{ utm_params }}"

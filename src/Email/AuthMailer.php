@@ -3,6 +3,7 @@
 namespace Druidvav\AuthBundle\Email;
 
 use Druidvav\AuthBundle\Contract\AuthUserInterface;
+use Druidvav\AuthBundle\Contract\DeletableUserInterface;
 use Druidvav\DvEmailBundle\Message\Message;
 
 final readonly class AuthMailer
@@ -50,6 +51,13 @@ final readonly class AuthMailer
     public function changedFromOldEmail(AuthUserInterface $user, string $oldEmail): Message
     {
         return $this->factory->changedFromOldEmail($user, $oldEmail);
+    }
+
+    public function accountDeletionScheduled(DeletableUserInterface $user, ?string $locale = null): Message
+    {
+        return $this->factory
+            ->accountDeletionScheduled($user)
+            ->setLocale($locale ?? $user->getLocale());
     }
 
     public function passwordSetByAdmin(AuthUserInterface $user, #[\SensitiveParameter] string $password): Message

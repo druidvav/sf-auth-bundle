@@ -1,0 +1,16 @@
+{% extends "email/email.html.twig" %}
+
+{% block body %}
+    <h3>
+        Your account is about to be deleted
+    </h3>
+    <p>
+        You requested deletion of your account {{ user.email }} on {{ email_context.projectDomain }}.
+    </p>
+    <p>
+        Your account will be deleted on {{ user.awaitsDeletionAt|date('Y-m-d H:i') }}.
+    </p>
+    <p>
+        If you change your mind, <a href="{{ url('user-remove') }}">cancel the deletion</a>.
+    </p>
+{% endblock %}

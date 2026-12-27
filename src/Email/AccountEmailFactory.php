@@ -3,12 +3,16 @@
 namespace Druidvav\AuthBundle\Email;
 
 use Druidvav\AuthBundle\Contract\AuthUserInterface;
+use Druidvav\AuthBundle\Contract\DeletableUserInterface;
 use Druidvav\DvEmailBundle\DvEmailAwareTrait;
 use Druidvav\DvEmailBundle\Message\Message;
+use LogicException;
 
 final class AccountEmailFactory
 {
     use DvEmailAwareTrait;
+
+    public function __construct(private readonly ?EmailContext $emailContext) {}
 
     public function registration(AuthUserInterface $user, SignedAccountLink $token, ?string $password = null): Message
     {
@@ -17,31 +21,45 @@ final class AccountEmailFactory
             $vars['password'] = $password;
         }
 
-        return $this->createMessageForUser($user, 'user-registration', $vars);
+        return $this->createAccountMessage($user, 'user-registration', $vars);
     }
 
     public function restore(AuthUserInterface $user, SignedAccountLink $token): Message
     {
-        return $this->createMessageForUser($user, 'user-restore', ['token' => $token]);
+        return $this->createAccountMessage($user, 'user-restore', ['token' => $token]);
     }
 
     public function passwordReset(AuthUserInterface $user): Message
     {
-        return $this->createMessageForUser($user, 'user-reset');
+        return $this->createAccountMessage($user, 'user-reset');
     }
 
     public function changedToNewEmail(AuthUserInterface $user, SignedAccountLink $token): Message
     {
-        return $this->createMessageForUser($user, 'user-email-changed', ['token' => $token]);
+        return $this->createAccountMessage($user, 'user-email-changed', ['token' => $token]);
     }
 
     public function changedFromOldEmail(AuthUserInterface $user, mixed $oldEmail): Message
     {
-        return $this->createMessageForUser($user, 'user-email-changed-old')->setTo($oldEmail);
+        return $this->createAccountMessage($user, 'user-email-changed-old')->setTo($oldEmail);
+    }
+
+    public function accountDeletionScheduled(DeletableUserInterface $user): Message
+    {
+        return $this->createAccountMessage($user, 'user-remove');
     }
 
     public function passwordSetByAdmin(AuthUserInterface $user, mixed $password): Message
     {
-        return $this->createMessageForUser($user, 'user-password-admin', ['password' => $password]);
+        return $this->createAccountMessage($user, 'user-password-admin', ['password' => $password]);
+    }
+
+    private function createAccountMessage(AuthUserInterface $user, string $template, array $vars = []): Message
+    {
+        $vars['email_context'] = $this->emailContext ?? throw new LogicException(
+            'Configure "dv_auth.email" before creating account emails.',
+        );
+
+        return $this->createMessageForUser($user, $template, $vars);
     }
 }
