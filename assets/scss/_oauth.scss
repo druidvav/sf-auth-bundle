@@ -1,0 +1,7 @@
+.btn-google {
+  @include button-variant(#dd4b39, #dd4b39, #ffffff, $hover-color: #ffffff);
+}
+
+.btn-apple {
+  @include button-variant(#000000, #000000, #ffffff, $hover-color: #ffffff);
+}

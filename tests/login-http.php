@@ -209,5 +209,7 @@ $authorization->fullyAuthenticated = true;
 check($controller->login($login)->getTargetUrl() === '/hy/app-profile/v1/auth/complete/fixture', 'An authenticated user was not sent to the mobile continuation.');
 $login->query->remove('_target_path');
 check($controller->login($login)->getTargetUrl() === '/hy', 'The continuation was not consumed before the fallback.');
+$login->query->set('reauthenticate', '1');
+check($withPasskey->login($login)->getTargetUrl() === '/hy', 'A fully authenticated user could reopen the passkey login form through the old reauthenticate parameter.');
 
 echo "Login HTTP routes, rendering and account switching passed.\n";

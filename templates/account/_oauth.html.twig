@@ -1,33 +1,50 @@
-{% set linked_providers = oauth_links|map(link => link.service) %}
-<div class="d-flex flex-wrap align-items-center gap-2">
-    {% for link in oauth_links %}
-        <div class="btn-group">
-            <span class="btn btn-{{ link.service }}">
-                <i class="fa-brands fa-fw fa-{{ link.service }}" aria-hidden="true"></i>
-                {{ link.externalName|default(link.service|capitalize) }}
-            </span>
-            {% if can_unlink %}
-                <button type="submit" form="oauth-unlink-{{ link.id }}" name="_token" value="{{ csrf_token('oauth-unlink-' ~ link.id) }}" class="btn btn-danger" aria-label="{{ 'page_account.oauth_unlink'|trans([], 'auth') }}" title="{{ 'page_account.oauth_unlink'|trans([], 'auth') }}">
-                    <i class="fa-solid fa-fw fa-times" aria-hidden="true"></i>
-                </button>
-            {% endif %}
-        </div>
-        {% if can_unlink %}
-            <form id="oauth-unlink-{{ link.id }}" action="{{ path('user-oauth-unlink', { id: link.id }) }}" method="post" class="d-none"></form>
-        {% endif %}
-    {% endfor %}
-    {% if can_manage_links %}
-        {% for provider in oauth_providers|filter(provider => provider not in linked_providers) %}
-            <form action="{{ path('user-oauth-link', { service: provider }) }}" method="post">
-                <button type="submit" name="_token" value="{{ csrf_token('oauth-link-' ~ provider) }}" class="btn btn-{{ provider }}">
-                    <i class="fa-brands fa-fw fa-{{ provider }}" aria-hidden="true"></i>
-                    {{ 'page_account.oauth_connect'|trans({ '%service%': provider|capitalize }, 'auth') }}
-                </button>
-            </form>
+<ul class="list-group list-group-flush p-3">
+    {% for provider in oauth_providers %}
+        {% set service = provider|capitalize %}
+        {% set links = oauth_links|filter(link => link.service == provider) %}
+        {% for link in links|default([null]) %}
+            {% set identity = link ? link.externalName|default(link.externalEmail)|default('') : '' %}
+            <li class="list-group-item auth-account-row">
+                <span class="auth-account-icon {{ provider == 'google' ? 'bg-primary bg-opacity-10 text-primary' : 'bg-body-secondary text-body' }}">
+                    <i class="fa-brands fa-{{ provider }} fs-5" aria-hidden="true"></i>
+                </span>
+                <div class="flex-grow-1">
+                    <div class="fw-semibold">{{ service }}</div>
+                    <div class="small text-secondary">
+                        {% if link %}
+                            {{ identity|default('page_account.oauth_connected'|trans([], 'auth')) }}
+                        {% else %}
+                            {{ 'page_account.oauth_not_connected'|trans([], 'auth') }}
+                        {% endif %}
+                    </div>
+                </div>
+                {% if link and can_unlink %}
+                    {% set name = identity ? service ~ ' (' ~ identity ~ ')' : service %}
+                    {% set unlink_label = 'page_account.oauth_unlink'|trans({ '%name%': name }, 'auth') %}
+                    <form class="flex-shrink-0" action="{{ path('user-oauth-unlink', { id: link.id }) }}" method="post">
+                        <button class="btn btn-sm text-danger" type="submit" name="_token"
+                                aria-label="{{ unlink_label }}" title="{{ unlink_label }}"
+                                value="{{ csrf_token('oauth-unlink-' ~ link.id) }}">
+                            <i class="fa-solid fa-times" aria-hidden="true"></i>
+                        </button>
+                    </form>
+                {% elseif not link and can_manage_links %}
+                    <form class="flex-shrink-0" action="{{ path('user-oauth-link', { service: provider }) }}" method="post">
+                        <button class="btn btn-sm btn-outline-primary" type="submit" name="_token"
+                                aria-label="{{ 'page_account.oauth_connect'|trans({ '%service%': service }, 'auth') }}"
+                                value="{{ csrf_token('oauth-link-' ~ provider) }}">
+                            {{ 'page_account.oauth_connect_button'|trans([], 'auth') }}
+                        </button>
+                    </form>
+                {% endif %}
+            </li>
         {% endfor %}
-    {% elseif not fully_authenticated %}
+    {% endfor %}
+</ul>
+{% if not fully_authenticated %}
+    <div class="px-3 pb-3">
         <a href="{{ path('user-login', { _target_path: path(account_route) }) }}">
             {{ 'page_account.oauth_sign_in_to_manage'|trans([], 'auth') }}
         </a>
-    {% endif %}
-</div>
+    </div>
+{% endif %}

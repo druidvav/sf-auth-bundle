@@ -6,7 +6,6 @@ use Druidvav\AuthBundle\Contract\AuthUserInterface;
 use Druidvav\AuthBundle\Passkey\PasskeyException;
 use Druidvav\AuthBundle\Passkey\PasskeyService;
 use Druidvav\AuthBundle\Security\PasskeyAuthenticator;
-use Druidvav\AuthBundle\Security\RecentFullAuthentication;
 use LogicException;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -24,7 +23,6 @@ final class PasskeyController extends AbstractController
 
     public function __construct(
         private readonly PasskeyService $passkeys,
-        private readonly RecentFullAuthentication $recentAuthentication,
         private readonly RateLimiterFactoryInterface $loginLimiter,
         private readonly TranslatorInterface $translator,
         private readonly string $accountRoute,
@@ -61,7 +59,7 @@ final class PasskeyController extends AbstractController
             throw $this->createNotFoundException();
         }
 
-        $user = $this->managementUser($request);
+        $user = $this->managementUser();
         $this->requireCsrf($request, self::LINK_CSRF_TOKEN_ID);
 
         try {
@@ -78,7 +76,7 @@ final class PasskeyController extends AbstractController
             throw $this->createNotFoundException();
         }
 
-        $user = $this->managementUser($request);
+        $user = $this->managementUser();
         $this->requireCsrf($request, self::LINK_CSRF_TOKEN_ID);
         $payload = $request->getPayload()->all();
         if (!is_array($payload['credential'] ?? null) || !is_string($payload['name'] ?? null)) {
@@ -99,7 +97,7 @@ final class PasskeyController extends AbstractController
     #[Route(path: '/account/passkey/{id}/remove', name: 'dv_auth_passkey_remove', requirements: ['id' => '[1-9][0-9]*'], methods: ['POST'])]
     public function remove(Request $request, int $id): RedirectResponse
     {
-        $user = $this->managementUser($request);
+        $user = $this->managementUser();
         $this->requireCsrf($request, 'dv_auth_passkey_remove_' . $id);
 
         try {
@@ -113,12 +111,11 @@ final class PasskeyController extends AbstractController
         return $this->redirectToRoute($this->accountRoute, status: Response::HTTP_SEE_OTHER);
     }
 
-    private function managementUser(Request $request): AuthUserInterface
+    private function managementUser(): AuthUserInterface
     {
         $user = $this->getUser();
         if (!$user instanceof AuthUserInterface || $user->getId() === null || !$user->isLoginAllowed()
-            || !$this->isGranted('IS_AUTHENTICATED_FULLY') || $this->isGranted('IS_IMPERSONATOR')
-            || !$this->recentAuthentication->isRecent($request)) {
+            || !$this->isGranted('IS_AUTHENTICATED_FULLY') || $this->isGranted('IS_IMPERSONATOR')) {
             throw $this->createAccessDeniedException();
         }
 

@@ -6,12 +6,11 @@
         {% else %}
             <ul class="list-group list-group-flush">
                 {% for passkey in passkeys %}
-                    <li class="list-group-item d-flex align-items-center gap-3 px-0">
-                        <span class="d-inline-flex align-items-center justify-content-center flex-shrink-0 rounded-circle bg-primary bg-opacity-10 text-primary"
-                              style="width: 2.25rem; height: 2.25rem">
+                    <li class="list-group-item auth-account-row">
+                        <span class="auth-account-icon bg-primary bg-opacity-10 text-primary">
                             <i class="fa-solid fa-key" aria-hidden="true"></i>
                         </span>
-                        <div class="flex-grow-1 text-break">
+                        <div class="flex-grow-1">
                             <div class="fw-semibold">{{ passkey.name }}</div>
                             <div class="small text-secondary">
                                 <span class="d-block d-xl-inline">{{ 'passkey.created'|trans({ '%date%': passkey.createdTime|date('Y-m-d H:i') }, 'auth') }}</span>
@@ -44,8 +43,8 @@
                 {{ 'passkey.add'|trans([], 'auth') }}
             </button>
             <p class="text-secondary mt-3 mb-0" data-passkey-unsupported>{{ 'passkey.add_unsupported'|trans([], 'auth') }}</p>
-        {% elseif passkey_needs_recent_login %}
-            <a class="d-inline-block mt-3" href="{{ path('user-login', { _target_path: path(account_route), reauthenticate: 1 }) }}">
+        {% elseif passkey_needs_full_login %}
+            <a class="d-inline-block mt-3" href="{{ path('user-login', { _target_path: path(account_route) }) }}">
                 {{ 'passkey.sign_in_again'|trans([], 'auth') }}
             </a>
         {% endif %}

@@ -114,8 +114,11 @@ page_account:
   remove_account: You can %link_start%permanently delete your account%link_end%.
   oauth_title: Connected accounts
   oauth_connect: Connect %service%
+  oauth_connect_button: Connect
+  oauth_connected: Connected
+  oauth_not_connected: Not connected
   oauth_sign_in_to_manage: Sign in again to manage connected accounts
-  oauth_unlink: Unlink
+  oauth_unlink: Unlink %name%
   password_required_for_email: Enter your current password to change your email address.
   sign_in_to_change_email: Sign in again to change your email address
   error_current_password: Enter your correct current password.

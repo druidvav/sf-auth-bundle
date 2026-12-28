@@ -33,8 +33,7 @@ final class LoginController extends AbstractController
     public function login(Request $request): Response
     {
         $this->loginTarget->remember($request);
-        $reauthenticate = $this->passkeyLogin && ($request->query->all()['reauthenticate'] ?? null) === '1';
-        if ($this->security->isGranted('IS_AUTHENTICATED_FULLY') && !$reauthenticate) {
+        if ($this->security->isGranted('IS_AUTHENTICATED_FULLY')) {
             $target = $this->loginTarget->consume($request);
 
             return $target === null ? $this->redirectToRoute($this->successRoute) : $this->redirect($target);

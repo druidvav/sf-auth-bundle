@@ -184,6 +184,7 @@ $twig->addExtension(new TranslationExtension($translator));
 $twig->addFunction(new TwigFunction('path', static function (string $route, array $parameters = []) use (&$generator): string {
     return $generator->generate($route, $parameters);
 }));
+$twig->addFunction(new TwigFunction('csrf_token', fn (string $id) => $csrf->getToken($id)->getValue()));
 $twig->addRuntimeLoader(new FactoryRuntimeLoader([
     FormRenderer::class => fn () => new FormRenderer(new TwigRendererEngine(['form_div_layout.html.twig'], $twig), $csrf),
 ]));
@@ -246,6 +247,7 @@ $providers = new OAuthProviders(new ServiceLocator([
 ]));
 $link = new class extends AbstractUserOAuth {
     private OAuthUserInterface $user;
+    public int $identifier = 42;
 
     public function setUser(OAuthUserInterface $user): static
     {
@@ -261,7 +263,7 @@ $link = new class extends AbstractUserOAuth {
 
     public function getId(): ?int
     {
-        return 42;
+        return $this->identifier;
     }
 };
 $link->setUser($user)->setService('google')->setExternalName('Google profile');
@@ -279,23 +281,48 @@ $controller = new AccountController($service, $translator, $providers, $deletion
 $controller->setContainer($container);
 
 $html = $controller->account($profile)->getContent();
-check(str_contains($html, '/hy/user/oauth/google/link') && str_contains($html, 'Միացնել Google'), 'The enabled Google provider was not offered.');
+check(str_contains($html, 'list-group list-group-flush p-3') && substr_count($html, 'list-group-item auth-account-row') === 1, 'The enabled Google provider did not get its own list row.');
+check(str_contains($html, 'fa-brands fa-google fs-5') && str_contains($html, 'Կապակցված չէ'), 'The unlinked Google row did not show its icon and status.');
+check(str_contains($html, 'action="/hy/user/oauth/google/link" method="post"') && str_contains($html, 'aria-label="Միացնել Google"'), 'The enabled Google provider was not offered.');
 check(!str_contains($html, 'Apple') && !str_contains($html, '/user/remove'), 'An unconfigured provider or deletion was rendered.');
 
 $repository->links = [$link];
 $html = $controller->account($profile)->getContent();
-check(str_contains($html, 'Google profile'), 'The existing OAuth link was not displayed.');
+check(str_contains($html, 'Google profile') && !str_contains($html, 'Կապակցված չէ'), 'The existing OAuth link was not displayed.');
 check(!str_contains($html, '/user/unlink/') && !str_contains($html, '/oauth/google/link'), 'A passwordless user could unlink or relink its only provider.');
 
 $user->password = 'stored-password-hash';
 $html = $controller->account($profile)->getContent();
-check(str_contains($html, '/hy/user/unlink/42'), 'An account with a password could not unlink its only provider.');
+check(str_contains($html, 'action="/hy/user/unlink/42" method="post"') && str_contains($html, 'btn btn-sm text-danger'), 'An account with a password could not unlink its only provider.');
+check(str_contains($html, 'aria-label="Հեռացնել Google (Google profile)-ի կապը"'), 'The unlink action did not have an accessible label for the linked account.');
 
+$providers = new OAuthProviders(new ServiceLocator([
+    'google' => static fn () => throw new \LogicException('The profile must not instantiate OAuth providers.'),
+    'apple' => static fn () => throw new \LogicException('The profile must not instantiate OAuth providers.'),
+]));
+$controller = new AccountController($service, $translator, $providers, $deletion, 'home', oauthRepository: $repository);
+$controller->setContainer($container);
+$googleEmailLink = clone $link;
+$googleEmailLink->identifier = 43;
+$googleEmailLink->setExternalName('')->setExternalEmail('google@example.com');
+$appleLink = clone $link;
+$appleLink->identifier = 44;
+$appleLink->setService('apple')->setExternalName('');
+$repository->links = [$appleLink, $link, $googleEmailLink];
+
+$html = $controller->account($profile)->getContent();
+check(substr_count($html, 'list-group-item auth-account-row') === 3 && substr_count($html, 'fa-brands fa-google fs-5') === 2, 'The profile did not retain multiple links to the same provider.');
+check(strpos($html, 'fa-brands fa-google fs-5') < strpos($html, 'fa-brands fa-apple fs-5'), 'OAuth links were not displayed in configured provider order.');
+check(str_contains($html, 'google@example.com') && str_contains($html, 'Կապակցված է'), 'OAuth links did not fall back to the email or connected status.');
+check(str_contains($html, '/hy/user/unlink/43') && str_contains($html, '/hy/user/unlink/44'), 'Added OAuth rows did not have separate unlink actions.');
+
+$repository->links = [$link];
 $user->password = null;
 $authorization->fullyAuthenticated = false;
 $html = $controller->account($profile)->getContent();
 check(str_contains($html, '/hy/user/login?_target_path=') && str_contains($html, 'Կրկին մուտք գործեք'), 'A remembered passwordless user was not offered reauthentication.');
-check(!str_contains($html, '/user/unlink/'), 'A remembered user could unlink an OAuth provider.');
+check(str_contains($html, 'fa-brands fa-apple fs-5') && str_contains($html, 'Կապակցված չէ'), 'A remembered user could not see the unlinked Apple provider.');
+check(!str_contains($html, '/user/unlink/') && !str_contains($html, '/oauth/apple/link'), 'A remembered user could manage OAuth providers.');
 
 $generator = new UrlGenerator($routes, $context);
 $confirmationView = [

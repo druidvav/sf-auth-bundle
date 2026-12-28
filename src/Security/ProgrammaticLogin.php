@@ -18,7 +18,6 @@ final readonly class ProgrammaticLogin
         private RememberMeHandlerInterface $rememberMeHandler,
         private UserCheckerInterface $userChecker,
         private string $firewallName,
-        private ?RecentFullAuthentication $recentFullAuthentication = null,
         private ?RequestStack $requestStack = null,
         private ?SessionAuthenticationStrategyInterface $sessionAuthenticationStrategy = null,
     ) {}
@@ -31,7 +30,7 @@ final readonly class ProgrammaticLogin
     public function authenticate(
         UserInterface $user,
         bool $rememberMe = false,
-        bool $recentAuthentication = false,
+        bool $migrateSession = false,
     ): void {
         try {
             $this->userChecker->checkPreAuth($user);
@@ -40,12 +39,11 @@ final readonly class ProgrammaticLogin
         }
 
         $token = new UsernamePasswordToken($user, $this->firewallName, $user->getRoles());
-        if ($recentAuthentication && $this->recentFullAuthentication !== null) {
+        if ($migrateSession) {
             $request = $this->requestStack?->getCurrentRequest();
             if ($request?->hasPreviousSession()) {
                 $this->sessionAuthenticationStrategy?->onAuthentication($request, $token);
             }
-            $this->recentFullAuthentication->record($token);
         }
         $this->tokenStorage->setToken($token);
         if ($rememberMe) {

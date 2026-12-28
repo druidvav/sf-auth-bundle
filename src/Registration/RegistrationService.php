@@ -110,7 +110,7 @@ final readonly class RegistrationService
         }
 
         try {
-            $this->programmaticLogin->authenticate($user, recentAuthentication: true);
+            $this->programmaticLogin->authenticate($user, migrateSession: true);
         } catch (UserNotFoundException) {
             // The account was registered even if the application prevents immediate sign-in.
         }

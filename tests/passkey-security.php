@@ -5,7 +5,6 @@ namespace Druidvav\AuthBundle\Tests;
 use Druidvav\AuthBundle\Routing\AuthRouteLoader;
 use Druidvav\AuthBundle\Security\PasskeyAuthenticator;
 use Druidvav\AuthBundle\Security\ProgrammaticLogin;
-use Druidvav\AuthBundle\Security\RecentFullAuthentication;
 use Druidvav\AuthBundle\Security\UserChecker;
 use Symfony\Bundle\FrameworkBundle\Routing\AttributeRouteControllerLoader;
 use Symfony\Component\Config\FileLocator;
@@ -17,9 +16,7 @@ use Symfony\Component\HttpFoundation\Session\Session;
 use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
 use Symfony\Component\Routing\Loader\ContainerLoader;
 use Symfony\Component\Routing\Loader\PhpFileLoader;
-use Symfony\Component\Security\Core\Authentication\Token\RememberMeToken;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
-use Symfony\Component\Security\Core\Authentication\Token\SwitchUserToken;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
 use Symfony\Component\Security\Core\Exception\UserNotFoundException;
 use Symfony\Component\Security\Core\User\UserInterface;
@@ -56,33 +53,7 @@ foreach ([[false, false], [true, false], [false, true], [true, true]] as $index 
 $request = new Request();
 $request->setSession(new Session(new MockArraySessionStorage()));
 $tokens = new TokenStorage();
-$recent = new RecentFullAuthentication($tokens);
 $user = new TestUser();
-$token = new UsernamePasswordToken($user, 'main', $user->getRoles());
-$tokens->setToken($token);
-check(!$recent->isRecent($request), 'A full token without a freshness marker was accepted.');
-$recent->record($token);
-check($recent->isRecent($request), 'Fresh full authentication was rejected.');
-check(!$recent->isRecent(new Request()), 'A recent marker was accepted on a request without a session.');
-
-$restored = unserialize(serialize($token));
-$tokens->setToken($restored);
-check($recent->isRecent($request), 'The marker was lost when Symfony serialized the token.');
-$restored->setAttribute('dv_auth.full_authentication_at', time() - 601);
-check(!$recent->isRecent($request), 'An expired marker was accepted.');
-$restored->setAttribute('dv_auth.full_authentication_at', time() + 60);
-check(!$recent->isRecent($request), 'A future marker was accepted.');
-
-foreach ([
-    new RememberMeToken($user, 'main'),
-    new SwitchUserToken($user, 'main', $user->getRoles(), $token),
-] as $restrictedToken) {
-    $tokens->setToken($restrictedToken);
-    $recent->record($restrictedToken);
-    check(!$restrictedToken->hasAttribute('dv_auth.full_authentication_at'), 'An ineligible token was marked recent.');
-    $restrictedToken->setAttribute('dv_auth.full_authentication_at', time());
-    check(!$recent->isRecent($request), 'A recent marker was accepted on a remember-me or impersonation token.');
-}
 
 $rememberMe = new class implements RememberMeHandlerInterface {
     public int $created = 0;
@@ -114,18 +85,18 @@ $login = new ProgrammaticLogin(
     $rememberMe,
     new UserChecker(),
     'main',
-    $recent,
     $stack,
     new SessionAuthenticationStrategy(SessionAuthenticationStrategy::MIGRATE, $csrf),
 );
 $login->authenticate($user, rememberMe: true);
-check(!$recent->isRecent($request) && $rememberMe->created === 1, 'Programmatic login implicitly marked authentication as recent.');
+check($tokens->getToken() instanceof UsernamePasswordToken && $tokens->getToken()->getUser() === $user, 'Programmatic login did not install a full token.');
+check($rememberMe->created === 1, 'Programmatic login did not create the requested remember-me cookie.');
 check($session->getId() === $sessionId, 'Session handling changed for existing programmatic login callers.');
-$login->authenticate($user, recentAuthentication: true);
-check($recent->isRecent($request) && $rememberMe->created === 1, 'An explicitly verified programmatic login was not marked recent.');
-check($session->getId() !== $sessionId && $session->get('target') === '/account', 'An explicitly verified programmatic login did not migrate the session.');
-check(!$csrf->hasToken('account'), 'An explicitly verified programmatic login retained a CSRF token from the previous session.');
+$login->authenticate($user, migrateSession: true);
+check($rememberMe->created === 1, 'Session migration created an unsolicited remember-me cookie.');
+check($session->getId() !== $sessionId && $session->get('target') === '/account', 'Programmatic login did not migrate the session as requested.');
+check(!$csrf->hasToken('account'), 'Programmatic login retained a CSRF token from the previous session.');
 $user->loginAllowed = false;
-expectException(UserNotFoundException::class, fn () => $login->authenticate($user, recentAuthentication: true), 'Programmatic login accepted a blocked account.');
+expectException(UserNotFoundException::class, fn () => $login->authenticate($user, migrateSession: true), 'Programmatic login accepted a blocked account.');
 
 echo "Passkey security checks passed.\n";

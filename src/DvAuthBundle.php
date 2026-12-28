@@ -16,7 +16,6 @@ use Druidvav\AuthBundle\Email\AccountEmailFactory;
 use Druidvav\AuthBundle\Email\AccountLinkSigner;
 use Druidvav\AuthBundle\Email\AuthMailer;
 use Druidvav\AuthBundle\Email\EmailContext;
-use Druidvav\AuthBundle\EventListener\RecentFullAuthenticationListener;
 use Druidvav\AuthBundle\Form\AccountForm;
 use Druidvav\AuthBundle\Form\PasswordChangeForm;
 use Druidvav\AuthBundle\Form\RegistrationForm;
@@ -41,7 +40,6 @@ use Druidvav\AuthBundle\Security\LoginTarget;
 use Druidvav\AuthBundle\Security\PasskeyAuthenticator;
 use Druidvav\AuthBundle\Security\PasswordGenerator;
 use Druidvav\AuthBundle\Security\ProgrammaticLogin;
-use Druidvav\AuthBundle\Security\RecentFullAuthentication;
 use Druidvav\AuthBundle\Security\UserChecker;
 use Druidvav\AuthBundle\Security\UserProvider;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
@@ -57,7 +55,6 @@ use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\MemcachedStore;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 use Symfony\Component\RateLimiter\Storage\CacheStorage;
-use Symfony\Component\Security\Http\Event\LoginSuccessEvent;
 use Symfony\Component\Security\Http\Session\SessionAuthenticationStrategyInterface;
 use Webauthn\PublicKeyCredentialRpEntity;
 
@@ -357,7 +354,6 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
             $services->set(ProgrammaticLogin::class)->autowire()->autoconfigure()->args([
                 '$userChecker' => service(UserChecker::class),
                 '$firewallName' => $config['firewall'],
-                '$recentFullAuthentication' => $passkeys ? service(RecentFullAuthentication::class) : null,
                 '$requestStack' => $passkeys ? service('request_stack') : null,
                 '$sessionAuthenticationStrategy' => $passkeys ? service(SessionAuthenticationStrategyInterface::class) : null,
             ]);
@@ -396,7 +392,6 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
                 '$pageMetadata' => service('page_metadata')->nullOnInvalid(),
                 '$oauthRepository' => isset($config['oauth']) ? service(UserOAuthRepository::class) : null,
                 '$passkeys' => $passkeys ? service(PasskeyService::class) : null,
-                '$recentAuthentication' => $passkeys ? service(RecentFullAuthentication::class) : null,
                 '$allowPasskeyLinking' => $linking,
             ]);
         $services->set(LoginTarget::class)->args([
@@ -536,12 +531,6 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
         ]);
         $services->set(PasskeyService::class)->autowire()
             ->arg('$oauth', isset($config['oauth']) ? service(UserOAuthRepository::class) : null);
-        $services->set(RecentFullAuthentication::class)->autowire();
-        $services->set(RecentFullAuthenticationListener::class)->autowire()
-            ->tag('kernel.event_listener', [
-                'dispatcher' => 'security.event_dispatcher.' . $config['firewall'],
-                'event' => LoginSuccessEvent::class,
-            ]);
 
         $services->set('dv_auth.passkey.login_limiter', RateLimiterFactory::class)->args([
             [

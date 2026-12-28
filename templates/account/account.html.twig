@@ -45,9 +45,7 @@
                     {% if oauth_providers %}
                         <div class="card mb-3">
                             <div class="card-header">{{ 'page_account.oauth_title'|trans([], 'auth') }}</div>
-                            <div class="card-body">
-                                {% include '@DvAuth/account/_oauth.html.twig' %}
-                            </div>
+                            {% include '@DvAuth/account/_oauth.html.twig' %}
                         </div>
                     {% endif %}
                 {% endblock %}

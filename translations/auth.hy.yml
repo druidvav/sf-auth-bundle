@@ -114,8 +114,11 @@ page_account:
   remove_account: Դուք կարող եք %link_start%ամբողջությամբ ջնջել հաշիվը%link_end%։
   oauth_title: Կապակցված հաշիվներ
   oauth_connect: Միացնել %service%
+  oauth_connect_button: Միացնել
+  oauth_connected: Կապակցված է
+  oauth_not_connected: Կապակցված չէ
   oauth_sign_in_to_manage: Կրկին մուտք գործեք՝ կապակցված հաշիվները կառավարելու համար
-  oauth_unlink: Հեռացնել կապը
+  oauth_unlink: Հեռացնել %name%-ի կապը
   password_required_for_email: Էլ. հասցեն փոխելու համար մուտքագրեք ընթացիկ գաղտնաբառը։
   sign_in_to_change_email: Կրկին մուտք գործեք՝ էլ. հասցեն փոխելու համար
   error_current_password: Մուտքագրեք ճիշտ ընթացիկ գաղտնաբառը։

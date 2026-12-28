@@ -9,7 +9,6 @@ use Druidvav\AuthBundle\Form\RegistrationForm;
 use Druidvav\AuthBundle\Passkey\PasskeyService;
 use Druidvav\AuthBundle\Registration\RegistrationService;
 use Druidvav\AuthBundle\Routing\AuthRouteLoader;
-use Druidvav\AuthBundle\Security\RecentFullAuthentication;
 use ReflectionClass;
 use Symfony\Bundle\FrameworkBundle\Routing\AttributeRouteControllerLoader;
 use Symfony\Component\Config\FileLocator;
@@ -25,6 +24,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Session\Session;
 use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
+use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 use Symfony\Component\RateLimiter\Storage\InMemoryStorage;
@@ -33,8 +33,14 @@ use Symfony\Component\Routing\Loader\ContainerLoader;
 use Symfony\Component\Routing\Loader\PhpFileLoader;
 use Symfony\Component\Routing\Matcher\UrlMatcher;
 use Symfony\Component\Routing\RequestContext;
+use Symfony\Component\Security\Core\Authentication\AuthenticationTrustResolver;
+use Symfony\Component\Security\Core\Authentication\Token\RememberMeToken;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
+use Symfony\Component\Security\Core\Authentication\Token\SwitchUserToken;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
+use Symfony\Component\Security\Core\Authorization\AccessDecisionManager;
+use Symfony\Component\Security\Core\Authorization\AuthorizationChecker;
+use Symfony\Component\Security\Core\Authorization\Voter\AuthenticatedVoter;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Symfony\Component\Security\Csrf\CsrfTokenManager;
 use Symfony\Component\Security\Csrf\TokenStorage\SessionTokenStorage;
@@ -149,44 +155,49 @@ expectException(NotFoundHttpException::class, fn () => $registrationController->
 expectException(NotFoundHttpException::class, fn () => $registrationController->passkeyComplete($request), 'Disabled signup verification was accessible.');
 
 $storage = new TokenStorage();
-$recent = new RecentFullAuthentication($storage);
-$authorization = new class {
-    public bool $fullyAuthenticated = false;
-    public bool $impersonator = false;
-
-    public function isGranted(string $attribute): bool
-    {
-        return match ($attribute) {
-            'IS_AUTHENTICATED_FULLY' => $this->fullyAuthenticated,
-            'IS_IMPERSONATOR' => $this->impersonator,
-        };
-    }
-};
+$authorization = new AuthorizationChecker($storage, new AccessDecisionManager([
+    new AuthenticatedVoter(new AuthenticationTrustResolver()),
+]));
 $container = new Container();
 $container->set('security.token_storage', $storage);
 $container->set('security.authorization_checker', $authorization);
 $container->set('security.csrf.token_manager', $csrf);
-$linkingController = new PasskeyController($passkeys, $recent, $limiter, $translator, 'user-account', true);
+$linkingController = new PasskeyController($passkeys, $limiter, $translator, 'user-account', true);
 $linkingController->setContainer($container);
-$signupOnlyController = new PasskeyController($passkeys, $recent, $limiter, $translator, 'user-account', false);
+$signupOnlyController = new PasskeyController($passkeys, $limiter, $translator, 'user-account', false);
 $signupOnlyController->setContainer($container);
 
 $user = new TestUser();
 $token = new UsernamePasswordToken($user, 'main', $user->getRoles());
-$storage->setToken($token);
-expectException(AccessDeniedException::class, fn () => $linkingController->linkOptions($request), 'Linking accepted remembered authentication.');
-$authorization->fullyAuthenticated = true;
-expectException(AccessDeniedException::class, fn () => $linkingController->linkOptions($request), 'Linking accepted a login without recent proof.');
-expectException(AccessDeniedException::class, fn () => $linkingController->remove($request, 1), 'Removal accepted a login without recent proof.');
-
-$recent->record($token);
-expectException(AccessDeniedException::class, fn () => $linkingController->linkOptions($request), 'Linking accepted a missing CSRF token.');
-expectException(AccessDeniedException::class, fn () => $linkingController->remove($request, 1), 'Removal accepted a missing CSRF token.');
 expectException(NotFoundHttpException::class, fn () => $signupOnlyController->linkOptions($request), 'Signup-only mode accepted a link challenge.');
 expectException(NotFoundHttpException::class, fn () => $signupOnlyController->linkComplete($request), 'Signup-only mode accepted link verification.');
 
-$authorization->impersonator = true;
-$request->request->set('_token', $csrf->getToken('dv_auth_passkey_remove_1')->getValue());
-expectException(AccessDeniedException::class, fn () => $linkingController->remove($request, 1), 'Impersonated authentication could remove a passkey.');
+$operations = [
+    [fn () => $linkingController->linkOptions($request), 'dv_auth_passkey_link'],
+    [fn () => $linkingController->linkComplete($request), 'dv_auth_passkey_link'],
+    [fn () => $linkingController->remove($request, 1), 'dv_auth_passkey_remove_1'],
+];
+foreach ($operations as [$action, $csrfId]) {
+    $request->request->set('_token', $csrf->getToken($csrfId)->getValue());
+    $storage->setToken(new RememberMeToken($user, 'main'));
+    expectException(AccessDeniedException::class, $action, 'Remember-me authentication could manage passkeys.');
+    $storage->setToken(new SwitchUserToken($user, 'main', $user->getRoles(), $token));
+    expectException(AccessDeniedException::class, $action, 'Impersonated authentication could manage passkeys.');
+
+    $storage->setToken($token);
+    $request->request->remove('_token');
+    expectException(AccessDeniedException::class, static function () use ($action): void {
+        try {
+            $action();
+        } catch (AccessDeniedException $exception) {
+            check($exception->getMessage() === 'Invalid CSRF token.', 'Full authentication did not reach CSRF validation.');
+
+            throw $exception;
+        }
+    }, 'Passkey management accepted a missing CSRF token.');
+}
+
+$request->request->set('_token', $csrf->getToken('dv_auth_passkey_link')->getValue());
+expectException(BadRequestHttpException::class, fn () => $linkingController->linkComplete($request), 'Full authentication did not reach credential payload validation.');
 
 echo "Passkey route flags, signup form extensions and profile authorization passed.\n";
