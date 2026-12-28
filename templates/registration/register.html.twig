@@ -9,7 +9,23 @@
                 <h1>{{ 'page_register.page_title'|trans([], 'auth') }}</h1>
             </div>
 
-            {{ form(form) }}
+            {% if turnstile_site_key is defined and turnstile_site_key is not null %}
+                {{ form_start(form) }}
+                {{ form_errors(form) }}
+                {% for field in form %}
+                    {% if field.vars.name == 'submit' %}
+                        <div class="cf-turnstile registration-turnstile mb-3"
+                             data-sitekey="{{ turnstile_site_key }}"
+                             data-action="{{ turnstile_action }}"
+                             data-size="flexible"></div>
+                        <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+                    {% endif %}
+                    {{ form_row(field) }}
+                {% endfor %}
+                {{ form_end(form) }}
+            {% else %}
+                {{ form(form) }}
+            {% endif %}
 
             <div class="links">
                 {% if passkey_registration %}

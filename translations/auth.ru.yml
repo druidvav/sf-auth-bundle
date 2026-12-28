@@ -47,6 +47,7 @@ page_register:
   page_title: Регистрация
   error_email_already_registered: Пользователь уже зарегистрирован
   error_too_many_attempts: Слишком много попыток регистрации. Попробуйте ещё раз позже.
+  error_turnstile: Не удалось пройти проверку безопасности. Попробуйте ещё раз.
 
 page_register_result:
   page_title_success: Регистрация успешна

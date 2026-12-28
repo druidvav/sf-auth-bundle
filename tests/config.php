@@ -34,6 +34,7 @@ use Druidvav\AuthBundle\Recovery\AccountRecovery;
 use Druidvav\AuthBundle\Recovery\RecoveryLimiter;
 use Druidvav\AuthBundle\Recovery\SignedAccountLinkResponseListener;
 use Druidvav\AuthBundle\Registration\RegistrationService;
+use Druidvav\AuthBundle\Registration\Turnstile;
 use Druidvav\AuthBundle\Repository\UserOAuthRepository;
 use Druidvav\AuthBundle\Repository\UserPasskeyRepository;
 use Druidvav\AuthBundle\Routing\AuthRouteLoader;
@@ -55,6 +56,7 @@ use Symfony\Component\Config\Definition\Processor;
 use Symfony\Component\DependencyInjection\ChildDefinition;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
+use Symfony\Component\HttpClient\HttpClient;
 use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\MemcachedStore;
@@ -284,6 +286,27 @@ check($registrationLimiter->getArgument(0) === [
 ], 'Registration rate limiter has incorrect defaults.');
 checkReference($registrationLimiter->getArgument(1), 'dv_auth.limiter_storage');
 checkReference($registrationLimiter->getArgument(2), 'dv_auth.lock_factory');
+check(!$recovery->hasDefinition(Turnstile::class), 'Turnstile was registered without configuration.');
+check($registrationController->getArgument('$turnstile') === null, 'Turnstile was injected without configuration.');
+
+$turnstileKeys = ['site_key' => 'test-site-key', 'secret_key' => 'test-secret-key'];
+$turnstileConfig = $webConfig + ['turnstile' => $turnstileKeys];
+$withTurnstile = loadConfig($turnstileConfig);
+checkReference($withTurnstile->getDefinition(RegistrationController::class)->getArgument('$turnstile'), Turnstile::class);
+$turnstileDefinition = $withTurnstile->getDefinition(Turnstile::class);
+checkReference($turnstileDefinition->getArgument(0), 'dv_auth.turnstile.http_client');
+check(array_slice($turnstileDefinition->getArguments(), 1) === array_values($turnstileKeys), 'Turnstile did not receive both keys.');
+check($withTurnstile->getDefinition('dv_auth.turnstile.http_client')->getFactory() === [HttpClient::class, 'create'], 'Turnstile did not receive a dedicated HTTP transport.');
+check(!loadConfig($turnstileConfig + ['registration' => ['enabled' => false]])->hasDefinition(Turnstile::class), 'Turnstile was registered with self-registration disabled.');
+check(!loadConfig($webWithoutEmail + ['turnstile' => $turnstileKeys], emailBundleRegistered: false)->hasDefinition(Turnstile::class), 'Turnstile was registered without email registration.');
+foreach (array_keys($turnstileKeys) as $key) {
+    expectException(InvalidConfigurationException::class, fn () => loadConfig($webConfig + [
+        'turnstile' => array_diff_key($turnstileKeys, [$key => true]),
+    ]), 'An incomplete Turnstile configuration was accepted.');
+    expectException(InvalidConfigurationException::class, fn () => loadConfig($webConfig + [
+        'turnstile' => array_replace($turnstileKeys, [$key => ' ']),
+    ]), 'An empty Turnstile key was accepted.');
+}
 
 $csrfContainer = new ContainerBuilder();
 $csrfContainer->setParameter('kernel.environment', 'test');

@@ -7,6 +7,7 @@ use Druidvav\AuthBundle\Passkey\PasskeyException;
 use Druidvav\AuthBundle\Passkey\PasskeyService;
 use Druidvav\AuthBundle\Registration\RegistrationResult;
 use Druidvav\AuthBundle\Registration\RegistrationService;
+use Druidvav\AuthBundle\Registration\Turnstile;
 use Druidvav\PageMetadataBundle\PageMetadata;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Form\FormError;
@@ -30,6 +31,7 @@ class RegistrationController extends AbstractController
         private readonly ?PageMetadata $pageMetadata = null,
         private readonly ?PasskeyService $passkeys = null,
         private readonly bool $allowPasskeyRegistration = false,
+        private readonly ?Turnstile $turnstile = null,
     ) {
     }
 
@@ -48,6 +50,11 @@ class RegistrationController extends AbstractController
             if (!$this->registrationLimiter->create($request->getClientIp() ?? 'unknown')->consume()->isAccepted()) {
                 $form->addError(new FormError($this->translator->trans('page_register.error_too_many_attempts', [], 'auth')));
                 $response = new Response(status: Response::HTTP_TOO_MANY_REQUESTS);
+            } elseif ($this->turnstile !== null && !$this->turnstile->verify(
+                $request->request->all()[Turnstile::RESPONSE_FIELD] ?? null,
+                $request->getHost(),
+            )) {
+                $form->addError(new FormError($this->translator->trans('page_register.error_turnstile', [], 'auth')));
             } else {
                 $result = $this->registration->register($form->getData(), $form->get('newPassword')->getData());
                 if ($result !== RegistrationResult::DuplicateEmail) {
@@ -63,6 +70,8 @@ class RegistrationController extends AbstractController
         return $this->render('@DvAuth/registration/register.html.twig', [
             'form' => $form,
             'passkey_registration' => $this->allowPasskeyRegistration,
+            'turnstile_site_key' => $this->turnstile?->siteKey,
+            'turnstile_action' => Turnstile::ACTION,
         ], $response);
     }
 

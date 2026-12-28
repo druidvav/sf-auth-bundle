@@ -9,6 +9,7 @@ use Druidvav\AuthBundle\Contract\RegistrationUserInterface;
 use Druidvav\AuthBundle\Controller\RegistrationController;
 use Druidvav\AuthBundle\Email\AuthMailer;
 use Druidvav\AuthBundle\Registration\RegistrationService;
+use Druidvav\AuthBundle\Registration\Turnstile;
 use Druidvav\AuthBundle\Security\ProgrammaticLogin;
 use Psr\Log\NullLogger;
 use ReflectionClass;
@@ -22,6 +23,9 @@ use Symfony\Component\Form\Extension\HttpFoundation\HttpFoundationExtension;
 use Symfony\Component\Form\Extension\Validator\ValidatorExtension;
 use Symfony\Component\Form\FormRenderer;
 use Symfony\Component\Form\Forms;
+use Symfony\Component\HttpClient\Exception\TimeoutException;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Session\Session;
@@ -168,6 +172,7 @@ $authorization->remembered = false;
 $page = $controller->register($get);
 check($page->getStatusCode() === 200 && str_contains($page->getContent(), 'Регистрация'), 'Registration GET did not render its translated page.');
 check(str_contains($page->getContent(), 'name="registration_form[newPassword][first]"'), 'Registration did not preserve the submitted field names.');
+check(!str_contains($page->getContent(), 'cf-turnstile'), 'Registration rendered Turnstile while disabled.');
 check(preg_match('/name="registration_form\[_token\]" value="([^"]+)"/', $page->getContent(), $matches) === 1, 'Registration rendered no CSRF token.');
 $token = $matches[1];
 $requests->pop();
@@ -198,6 +203,75 @@ foreach ([
     $requests->pop();
 }
 
+$siteverifyCalls = 0;
+$client = new MockHttpClient(function (string $method, string $url, array $options) use (&$siteverifyCalls): MockResponse {
+    $siteverifyCalls++;
+    check($method === 'POST' && $url === 'https://challenges.cloudflare.com/turnstile/v0/siteverify', 'Turnstile did not use the Siteverify endpoint.');
+    check($options['max_redirects'] === 0 && $options['timeout'] > 0 && $options['max_duration'] > 0, 'Siteverify has no redirect or timeout bounds.');
+    parse_str($options['body'], $requestBody);
+    check(array_keys($requestBody) === ['secret', 'response'] && $requestBody['secret'] === 'test-secret-key', 'Siteverify request did not contain only the secret and response token.');
+
+    $success = ['success' => true, 'action' => 'register', 'hostname' => 'register.example.com'];
+    return match ($requestBody['response']) {
+        'valid' => new MockResponse(json_encode($success)),
+        'rejected' => new MockResponse('{"success":false,"error-codes":["timeout-or-duplicate"]}'),
+        'wrong-action' => new MockResponse(json_encode(array_replace($success, ['action' => 'login']))),
+        'wrong-host' => new MockResponse(json_encode(array_replace($success, ['hostname' => 'other.example.com']))),
+        'invalid-success' => new MockResponse(json_encode(array_replace($success, ['success' => 'true']))),
+        'malformed' => new MockResponse('<html>error</html>'),
+        'unavailable' => new MockResponse(json_encode($success), ['http_code' => 503]),
+        'timeout' => throw new TimeoutException('Siteverify timed out.'),
+    };
+});
+$turnstileController = new RegistrationController(
+    $service,
+    $limiter,
+    $translator,
+    TestRegistrationUser::class,
+    'home',
+    turnstile: new Turnstile($client, 'test-site-key', 'test-secret-key'),
+);
+$turnstileController->setContainer($container);
+
+$requests->push($get);
+$widget = $turnstileController->register($get)->getContent();
+$requests->pop();
+check(str_contains($widget, 'data-sitekey="test-site-key"') && str_contains($widget, 'data-action="register"'), 'The registration widget has incorrect site key or action.');
+check(str_contains($widget, 'data-size="flexible"') && substr_count($widget, '/turnstile/v0/api.js') === 1, 'Registration did not load a single responsive Turnstile widget.');
+check(strpos($widget, '<form') < strpos($widget, 'cf-turnstile') && strpos($widget, 'cf-turnstile') < strpos($widget, 'type="submit"'), 'The Turnstile widget was not placed inside the form before submit.');
+check(!str_contains($widget, 'test-secret-key') && $siteverifyCalls === 0, 'Rendering Turnstile leaked its secret or called Siteverify.');
+
+foreach ([
+    ['valid', ['_token' => 'invalid'], '192.0.2.10', 422, 0, 2, ''],
+    ['valid', ['email' => ''], '192.0.2.10', 422, 0, 2, ''],
+    [null, [], '192.0.2.10', 422, 0, 2, 'Не удалось пройти проверку безопасности'],
+    ['valid', [], '192.0.2.10', 429, 0, 2, 'Слишком много попыток регистрации'],
+    [['malformed'], [], '192.0.2.11', 422, 0, 2, 'Не удалось пройти проверку безопасности'],
+    [str_repeat('x', 2049), [], '192.0.2.12', 422, 0, 2, 'Не удалось пройти проверку безопасности'],
+    ['rejected', [], '192.0.2.13', 422, 1, 2, 'Не удалось пройти проверку безопасности'],
+    ['wrong-action', [], '192.0.2.14', 422, 2, 2, 'Не удалось пройти проверку безопасности'],
+    ['wrong-host', [], '192.0.2.15', 422, 3, 2, 'Не удалось пройти проверку безопасности'],
+    ['invalid-success', [], '192.0.2.16', 422, 4, 2, 'Не удалось пройти проверку безопасности'],
+    ['malformed', [], '192.0.2.17', 422, 5, 2, 'Не удалось пройти проверку безопасности'],
+    ['unavailable', [], '192.0.2.18', 422, 6, 2, 'Не удалось пройти проверку безопасности'],
+    ['timeout', [], '192.0.2.19', 422, 7, 2, 'Не удалось пройти проверку безопасности'],
+    ['valid', [], '192.0.2.20', 422, 8, 3, 'Пользователь уже зарегистрирован'],
+] as [$challenge, $overrides, $ip, $status, $calls, $lookups, $message]) {
+    $fields = ['registration_form' => $overrides + $valid];
+    if ($challenge !== null) {
+        $fields[Turnstile::RESPONSE_FIELD] = $challenge;
+    }
+
+    $post = Request::create('https://register.example.com/ru/user/register', 'POST', $fields, server: ['REMOTE_ADDR' => $ip]);
+    $post->setSession($session);
+    $requests->push($post);
+    $response = $turnstileController->register($post);
+    $requests->pop();
+    check($response->getStatusCode() === $status && str_contains($response->getContent(), $message), 'Turnstile registration returned an unexpected response.');
+    check($siteverifyCalls === $calls && $repository->lookups === $lookups, 'Turnstile registration did not validate in the expected order.');
+    check(!str_contains($response->getContent(), 'test-secret-key'), 'Turnstile registration exposed its secret key.');
+}
+
 foreach ([
     'success' => 'Регистрация успешна!',
     'fail' => 'Регистрация не удалась',
@@ -208,4 +282,4 @@ foreach ([
     check(str_contains($result, '<a href="/ru">Продолжить</a>') && substr_count($result, '<a href=') === 1, 'Registration result should link only to the configured success route.');
 }
 
-echo "Registration HTTP routes, forms, CSRF, rate limiting and rendering passed.\n";
+echo "Registration HTTP routes, forms, CSRF, rate limiting, Turnstile and rendering passed.\n";

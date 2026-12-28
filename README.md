@@ -136,6 +136,25 @@ dv_auth:
 
 Форма проверяет email в строгом режиме Symfony Validator и ограничивает число попыток регистрации с одного IP. По умолчанию доступны пять запросов за час. Укажите своё ограничение в `dv_auth.registration` с ключами `limit` и `interval`, где `interval` задан в секундах.
 
+### Cloudflare Turnstile
+
+Для защиты регистрации по email и паролю создайте в Cloudflare виджет Turnstile в режиме Managed с разрешёнными доменами вашего приложения. Укажите оба ключа в верхнеуровневой секции `dv_auth.turnstile`. Секретный ключ храните в переменной окружения или в Symfony Secrets.
+
+```yaml
+dv_auth:
+    turnstile:
+        site_key: '%env(TURNSTILE_SITE_KEY)%'
+        secret_key: '%env(TURNSTILE_SECRET_KEY)%'
+```
+
+Встроенный шаблон выводит виджет перед кнопкой регистрации. После валидации формы, CSRF и проверки лимита по IP сервер отправляет токен и секретный ключ в Siteverify. Успешный ответ должен содержать действие `register` и имя хоста текущего запроса. Приложение за обратным прокси должно получать исходное публичное имя хоста. При отклонении токена или недоступности Siteverify форма предлагает пройти проверку снова.
+
+Секция `turnstile` опциональна. Проверка применяется только к регистрации по email и паролю. Если переопределяете шаблон регистрации, отрисуйте виджет внутри формы с публичным ключом `turnstile_site_key` и действием `turnstile_action`, сохранив имя поля `cf-turnstile-response` и вывод ошибок формы.
+
+При использовании Content Security Policy разрешите `https://challenges.cloudflare.com` в директивах `script-src` и `frame-src`. Для политики с nonce передайте его тегу скрипта виджета в шаблоне. Серверу нужен исходящий HTTPS-доступ к `challenges.cloudflare.com`. [Требования Cloudflare к CSP](https://developers.cloudflare.com/turnstile/reference/content-security-policy/)
+
+Офлайн-тесты используют имитацию Siteverify. Тестовый секрет Cloudflare возвращает другое имя хоста и не возвращает действие, поэтому полный сценарий с проверкой этих полей требует ключей виджета для проверяемого домена. [Тестовые ключи Cloudflare](https://developers.cloudflare.com/turnstile/troubleshooting/testing/)
+
 ## Схема PostgreSQL
 
 Создайте только таблицы для включённых способов входа. Бандл не выполняет SQL автоматически. Примеры рассчитаны на `user_auth(id INTEGER PRIMARY KEY)` и стратегию именования Doctrine `underscore`. Если у пользователя другая таблица или тип ключа, адаптируйте `user_id` и внешний ключ.

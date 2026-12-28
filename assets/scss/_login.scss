@@ -71,6 +71,12 @@ $auth-login-input-font-size: null !default;
   }
 
   form {
+    .registration-turnstile {
+      // The flexible Cloudflare iframe has a 300px minimum width.
+      width: max(100%, 300px);
+      margin-inline: min(0px, calc((100% - 300px) / 2));
+    }
+
     .form-control {
       font-size: $auth-login-input-font-size;
     }

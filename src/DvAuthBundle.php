@@ -33,6 +33,7 @@ use Druidvav\AuthBundle\Recovery\AccountRecovery;
 use Druidvav\AuthBundle\Recovery\RecoveryLimiter;
 use Druidvav\AuthBundle\Recovery\SignedAccountLinkResponseListener;
 use Druidvav\AuthBundle\Registration\RegistrationService;
+use Druidvav\AuthBundle\Registration\Turnstile;
 use Druidvav\AuthBundle\Repository\UserOAuthRepository;
 use Druidvav\AuthBundle\Repository\UserPasskeyRepository;
 use Druidvav\AuthBundle\Routing\AuthRouteLoader;
@@ -52,6 +53,7 @@ use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ServicesConfigurator;
+use Symfony\Component\HttpClient\HttpClient;
 use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
 use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Lock\LockFactory;
@@ -59,6 +61,7 @@ use Symfony\Component\Lock\Store\MemcachedStore;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 use Symfony\Component\RateLimiter\Storage\CacheStorage;
 use Symfony\Component\Security\Http\Session\SessionAuthenticationStrategyInterface;
+use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 
@@ -93,7 +96,7 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
                     return !isset($config['user_repository'], $config['firewall']);
                 }
 
-                return isset($config['oauth']) || isset($config['recovery']) || isset($config['registration'])
+                return isset($config['oauth']) || isset($config['recovery']) || isset($config['registration']) || isset($config['turnstile'])
                     || isset($config['account_route']) || isset($config['memcached_service'])
                     || isset($config['cache_pool']) || isset($config['lock_factory']) || isset($config['badge'])
                     || self::passkeysEnabled($config);
@@ -139,6 +142,16 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
             ->defaultTrue();
         $registration->integerNode('limit')->min(1)->defaultValue(self::REGISTRATION_LIMIT['limit']);
         $registration->integerNode('interval')->info('Fixed window duration in seconds.')->min(1)->defaultValue(self::REGISTRATION_LIMIT['interval']);
+
+        $turnstile = $children->arrayNode('turnstile')
+            ->info('Require a Cloudflare Turnstile challenge for email and password registration.')
+            ->children();
+        foreach (['site_key', 'secret_key'] as $name) {
+            $turnstile->stringNode($name)
+                ->beforeNormalization()->ifString()->then(trim(...))->end()
+                ->isRequired()
+                ->cannotBeEmpty();
+        }
 
         $recovery = $children->arrayNode('recovery')->children();
         foreach (self::RECOVERY_LIMITS as $name => $defaults) {
@@ -593,6 +606,18 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
             ->arg('$repository', service($config['user_repository']));
         $services->set(RegistrationForm::class)->autowire()
             ->tag('form.type');
+
+        if (isset($config['turnstile'])) {
+            // Keep Siteverify credentials and tokens out of the shared HTTP client's profiler.
+            $services->set('dv_auth.turnstile.http_client', HttpClientInterface::class)
+                ->factory([HttpClient::class, 'create']);
+            $services->set(Turnstile::class)->args([
+                service('dv_auth.turnstile.http_client'),
+                $config['turnstile']['site_key'],
+                $config['turnstile']['secret_key'],
+            ]);
+        }
+
         $services->set(RegistrationController::class)->autowire()
             ->tag('controller.service_arguments')
             ->tag('container.service_subscriber')
@@ -603,6 +628,7 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
                 '$registrationLimiter' => service('dv_auth.registration.limiter'),
                 '$passkeys' => ($config['passkey']['allow_registration'] ?? false) ? service(PasskeyService::class) : null,
                 '$allowPasskeyRegistration' => $config['passkey']['allow_registration'] ?? false,
+                '$turnstile' => isset($config['turnstile']) ? service(Turnstile::class) : null,
             ]);
     }
 
