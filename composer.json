@@ -29,6 +29,7 @@
         "symfony/validator": "^7.4 || ^8.0"
     },
     "suggest": {
+        "web-auth/webauthn-lib": "Required for passkeys (^5.4.2).",
         "doctrine/doctrine-bundle": "Required for the Doctrine-backed OAuth account storage.",
         "doctrine/orm": "Required for the Doctrine-backed user provider, account registration, recovery and OAuth account storage.",
         "druidvav/page-metadata-bundle": "Used for login and recovery page titles when installed and registered.",

@@ -131,3 +131,27 @@ page_account_confirm_email:
   submit: Confirm email address
   message_success: Your email address was updated and confirmed.
   error_invalid_link: This link is invalid or has expired. Request a new email change from your profile.
+
+passkey:
+  title: Passkeys
+  login: Sign in with a passkey
+  register: Register with a passkey
+  registration_title: Register with a passkey
+  add: Add a passkey
+  rename: Rename
+  remove: Remove passkey %name%
+  name: Passkey name
+  default_name: My passkey
+  created: 'Added %date%'
+  last_used: 'Last used %date%'
+  empty: No passkeys added.
+  sign_in_again: Sign in again to add or remove passkeys.
+  error: The passkey could not be used. Try again.
+  error_too_many_attempts: Too many sign-in attempts. Try again later.
+  error_rename: The passkey could not be renamed.
+  error_remove: The passkey could not be removed.
+  added: Passkey added.
+  renamed: Passkey renamed.
+  removed: Passkey removed.
+  unsupported: Passkey registration requires a browser with passkey support.
+  add_unsupported: Adding a passkey requires a browser with passkey support.

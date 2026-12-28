@@ -1,0 +1,30 @@
+{% extends "skeleton.twig" %}
+
+{% block bodyArgs %}class="page-login"{% endblock %}
+
+{% block body %}
+    <div class="container">
+        <div class="login-block">
+            <div class="title">
+                <h1>{{ 'passkey.registration_title'|trans([], 'auth') }}</h1>
+            </div>
+
+            <div data-passkey="register"
+                 data-options="{{ path('dv_auth_passkey_registration_options') }}"
+                 data-complete="{{ path('dv_auth_passkey_registration_complete') }}"
+                 data-error="{{ 'passkey.error'|trans([], 'auth') }}">
+                <div data-passkey-form hidden>
+                    {% include '@DvAuth/registration/_passkey_form.html.twig' %}
+                </div>
+                <p class="text-danger mt-2 mb-0" role="alert" data-passkey-status hidden></p>
+            </div>
+            <p data-passkey-unsupported>{{ 'passkey.unsupported'|trans([], 'auth') }}</p>
+            {% include '@DvAuth/passkey/_browser.html.twig' %}
+
+            <div class="links">
+                <a href="{{ path('user-register') }}">{{ 'action.register'|trans([], 'auth') }}</a>
+                <a href="{{ path('user-login') }}">{{ 'action.login'|trans([], 'auth') }}</a>
+            </div>
+        </div>
+    </div>
+{% endblock %}

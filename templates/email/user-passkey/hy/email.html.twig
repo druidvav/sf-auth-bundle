@@ -1,0 +1,7 @@
+{% extends "email/email.html.twig" %}
+
+{% block body %}
+    <h3>{{ added ? 'Ձեր հաշվին ավելացվել է մուտքի բանալի' : 'Ձեր հաշվից հեռացվել է մուտքի բանալի' }}</h3>
+    <p>{{ email_context.projectName }} · {{ user.email }}</p>
+    <p>Եթե դուք չեք կատարել այս փոփոխությունը, ստուգեք ձեր մուտքի եղանակները և դիմեք աջակցության ծառայությանը — <a href="mailto:{{ email_context.supportEmail }}">{{ email_context.supportEmail }}</a>.</p>
+{% endblock %}

@@ -29,6 +29,11 @@ final class AccountEmailFactory
         return $this->createAccountMessage($user, 'user-restore', ['token' => $token]);
     }
 
+    public function passkeyChanged(AuthUserInterface $user, bool $added): Message
+    {
+        return $this->createAccountMessage($user, 'user-passkey', ['added' => $added]);
+    }
+
     public function passwordReset(AuthUserInterface $user): Message
     {
         return $this->createAccountMessage($user, 'user-reset');

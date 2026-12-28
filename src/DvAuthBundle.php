@@ -8,6 +8,7 @@ use Druidvav\AuthBundle\Controller\AccountController;
 use Druidvav\AuthBundle\Controller\AccountDeletionController;
 use Druidvav\AuthBundle\Controller\LoginController;
 use Druidvav\AuthBundle\Controller\OAuthController;
+use Druidvav\AuthBundle\Controller\PasskeyController;
 use Druidvav\AuthBundle\Controller\RecoveryController;
 use Druidvav\AuthBundle\Controller\RegistrationController;
 use Druidvav\AuthBundle\Deletion\AccountDeletion;
@@ -15,6 +16,7 @@ use Druidvav\AuthBundle\Email\AccountEmailFactory;
 use Druidvav\AuthBundle\Email\AccountLinkSigner;
 use Druidvav\AuthBundle\Email\AuthMailer;
 use Druidvav\AuthBundle\Email\EmailContext;
+use Druidvav\AuthBundle\EventListener\RecentFullAuthenticationListener;
 use Druidvav\AuthBundle\Form\AccountForm;
 use Druidvav\AuthBundle\Form\PasswordChangeForm;
 use Druidvav\AuthBundle\Form\RegistrationForm;
@@ -24,16 +26,22 @@ use Druidvav\AuthBundle\OAuth\OAuthLogin;
 use Druidvav\AuthBundle\OAuth\OAuthProviders;
 use Druidvav\AuthBundle\OAuth\OAuthStateStore;
 use Druidvav\AuthBundle\OAuth\UserOAuthService;
+use Druidvav\AuthBundle\Passkey\PasskeyChallengeStore;
+use Druidvav\AuthBundle\Passkey\PasskeyConfiguration;
+use Druidvav\AuthBundle\Passkey\PasskeyService;
 use Druidvav\AuthBundle\Recovery\AccountRecovery;
 use Druidvav\AuthBundle\Recovery\RecoveryLimiter;
 use Druidvav\AuthBundle\Recovery\SignedAccountLinkResponseListener;
 use Druidvav\AuthBundle\Registration\RegistrationService;
 use Druidvav\AuthBundle\Repository\UserOAuthRepository;
+use Druidvav\AuthBundle\Repository\UserPasskeyRepository;
 use Druidvav\AuthBundle\Routing\AuthRouteLoader;
 use Druidvav\AuthBundle\Security\LoginSuccessHandler;
 use Druidvav\AuthBundle\Security\LoginTarget;
+use Druidvav\AuthBundle\Security\PasskeyAuthenticator;
 use Druidvav\AuthBundle\Security\PasswordGenerator;
 use Druidvav\AuthBundle\Security\ProgrammaticLogin;
+use Druidvav\AuthBundle\Security\RecentFullAuthentication;
 use Druidvav\AuthBundle\Security\UserChecker;
 use Druidvav\AuthBundle\Security\UserProvider;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
@@ -49,6 +57,9 @@ use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\MemcachedStore;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 use Symfony\Component\RateLimiter\Storage\CacheStorage;
+use Symfony\Component\Security\Http\Event\LoginSuccessEvent;
+use Symfony\Component\Security\Http\Session\SessionAuthenticationStrategyInterface;
+use Webauthn\PublicKeyCredentialRpEntity;
 
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 
@@ -85,7 +96,8 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
 
                 return isset($config['oauth']) || isset($config['recovery']) || isset($config['registration'])
                     || isset($config['account_route']) || isset($config['memcached_service'])
-                    || isset($config['cache_pool']) || isset($config['lock_factory']);
+                    || isset($config['cache_pool']) || isset($config['lock_factory'])
+                    || self::passkeysEnabled($config);
             })
             ->thenInvalid('Configure "user_class", "user_repository", "firewall", "success_route" and "email" for web authentication.');
         $root->validate()
@@ -147,6 +159,37 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
             ->cannotBeEmpty()
             ->defaultNull();
 
+        $passkey = $children->arrayNode('passkey');
+        $passkey->validate()
+            ->ifTrue(static fn (array $config): bool => ($config['allow_linking'] || $config['allow_registration'])
+                && !isset($config['entity_class'], $config['rp_id']))
+            ->thenInvalid('Configure "entity_class" and "rp_id" to enable passkeys.');
+
+        $passkeyChildren = $passkey->children();
+        $passkeyChildren->booleanNode('allow_linking')
+            ->info('Allow signed-in users to add a passkey to their account.')
+            ->defaultFalse();
+        $passkeyChildren->booleanNode('allow_registration')
+            ->info('Allow creating an account using a passkey.')
+            ->defaultFalse();
+        $passkeyChildren->stringNode('entity_class')
+            ->info('Doctrine entity class for user passkeys.')
+            ->beforeNormalization()->ifString()->then(trim(...))->end()
+            ->cannotBeEmpty()
+            ->defaultNull();
+        $passkeyChildren->stringNode('rp_id')
+            ->info('WebAuthn relying-party ID.')
+            ->beforeNormalization()->ifString()->then(trim(...))->end()
+            ->cannotBeEmpty()
+            ->defaultNull();
+        $passkeyChildren->arrayNode('origins')
+            ->info('Allowed WebAuthn origins. Defaults to https:// followed by rp_id.')
+            ->defaultNull()
+            ->requiresAtLeastOneElement()
+            ->stringPrototype()
+                ->beforeNormalization()->ifString()->then(trim(...))->end()
+                ->cannotBeEmpty();
+
         $email = $children->arrayNode('email')->children();
         $email->stringNode('project_name')
             ->info('Project name for account emails.')
@@ -167,7 +210,7 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
 
     public function prependExtension(ContainerConfigurator $configurator, ContainerBuilder $container): void
     {
-        $config = array_replace([], ...$container->getExtensionConfig('dv_auth'));
+        $config = array_replace_recursive([], ...$container->getExtensionConfig('dv_auth'));
         if (!isset($config['success_route'])) {
             return;
         }
@@ -175,7 +218,7 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
         if ($container->hasExtension('security') && is_string($config['firewall'] ?? null)) {
             $firewall = $container->getParameterBag()->resolveValue($config['firewall']);
             if (is_string($firewall) && trim($firewall) !== '') {
-                $this->appendSecurityConfig($configurator, $container, trim($firewall));
+                $this->appendSecurityConfig($configurator, $container, trim($firewall), self::passkeysEnabled($config));
             }
         }
 
@@ -196,8 +239,12 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
         ], prepend: true);
     }
 
-    private function appendSecurityConfig(ContainerConfigurator $configurator, ContainerBuilder $container, string $firewall): void
-    {
+    private function appendSecurityConfig(
+        ContainerConfigurator $configurator,
+        ContainerBuilder $container,
+        string $firewall,
+        bool $passkeys,
+    ): void {
         $defaults = [
             'user_checker' => UserChecker::class,
             'form_login' => [
@@ -216,17 +263,37 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
                 continue;
             }
 
-            $options = array_intersect_key($firewalls[$firewall] ?? [], $defaults);
+            $options = array_intersect_key($firewalls[$firewall] ?? [], $defaults + [
+                'custom_authenticators' => true,
+                'entry_point' => true,
+                'security' => true,
+                'stateless' => true,
+            ]);
             foreach (['form_login', 'logout'] as $name) {
                 if (array_key_exists($name, $options) && in_array($options[$name], [null, true], true)) {
                     $options[$name] = [];
                 }
             }
+            $authenticators = [...(array) ($configured['custom_authenticators'] ?? []), ...(array) ($options['custom_authenticators'] ?? [])];
             $configured = array_replace_recursive($configured ?? [], $options);
+            $configured['custom_authenticators'] = $authenticators;
         }
 
         if ($configured === null) {
             throw new InvalidConfigurationException(sprintf('Define the "%s" firewall in Symfony Security before configuring web authentication in "dv_auth".', $firewall));
+        }
+
+        if ($passkeys) {
+            if (($configured['security'] ?? true) === false || ($configured['stateless'] ?? false) === true) {
+                throw new InvalidConfigurationException('Passkeys require a stateful Symfony Security firewall.');
+            }
+
+            if (!in_array(PasskeyAuthenticator::class, (array) ($configured['custom_authenticators'] ?? []), true)) {
+                $defaults['custom_authenticators'] = [PasskeyAuthenticator::class];
+            }
+            if (!isset($configured['entry_point']) && ($configured['form_login'] ?? true) !== false) {
+                $defaults['entry_point'] = 'form_login';
+            }
         }
 
         if (array_key_exists('user_checker', $configured)) {
@@ -286,9 +353,13 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
         }
 
         if ($config['firewall'] !== null) {
+            $passkeys = self::passkeysEnabled($config);
             $services->set(ProgrammaticLogin::class)->autowire()->autoconfigure()->args([
                 '$userChecker' => service(UserChecker::class),
                 '$firewallName' => $config['firewall'],
+                '$recentFullAuthentication' => $passkeys ? service(RecentFullAuthentication::class) : null,
+                '$requestStack' => $passkeys ? service('request_stack') : null,
+                '$sessionAuthenticationStrategy' => $passkeys ? service(SessionAuthenticationStrategyInterface::class) : null,
             ]);
         }
 
@@ -306,8 +377,11 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
 
     private function registerWebAuth(ServicesConfigurator $services, array $config): void
     {
+        $passkeys = self::passkeysEnabled($config);
+        $linking = $config['passkey']['allow_linking'] ?? false;
+        $registration = $config['passkey']['allow_registration'] ?? false;
         $services->set(AuthRouteLoader::class)
-            ->args([isset($config['oauth']), $config['account_deletion']])
+            ->args([isset($config['oauth']), $config['account_deletion'], $linking, $registration])
             ->tag('routing.route_loader');
         $services->set(AccountService::class)->autowire()
             ->arg('$repository', service($config['user_repository']));
@@ -321,6 +395,9 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
                 '$accountRoute' => $config['account_route'] ?? 'user-account',
                 '$pageMetadata' => service('page_metadata')->nullOnInvalid(),
                 '$oauthRepository' => isset($config['oauth']) ? service(UserOAuthRepository::class) : null,
+                '$passkeys' => $passkeys ? service(PasskeyService::class) : null,
+                '$recentAuthentication' => $passkeys ? service(RecentFullAuthentication::class) : null,
+                '$allowPasskeyLinking' => $linking,
             ]);
         $services->set(LoginTarget::class)->args([
             '$firewallName' => $config['firewall'],
@@ -335,6 +412,7 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
             ->args([
                 '$successRoute' => $config['success_route'],
                 '$pageMetadata' => service('page_metadata')->nullOnInvalid(),
+                '$passkeyLogin' => $passkeys,
             ]);
 
         if ($config['account_deletion']) {
@@ -359,6 +437,9 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
 
         $this->registerRecovery($services, $config, $lockFactory);
         $this->registerRegistration($services, $config, $lockFactory);
+        if ($passkeys) {
+            $this->registerPasskeys($services, $config, $lockFactory);
+        }
         if (isset($config['oauth'])) {
             $this->registerOAuth($services, $config, $lockFactory);
         }
@@ -424,7 +505,69 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
                 '$successRoute' => $config['success_route'],
                 '$pageMetadata' => service('page_metadata')->nullOnInvalid(),
                 '$registrationLimiter' => service('dv_auth.registration.limiter'),
+                '$passkeys' => ($config['passkey']['allow_registration'] ?? false) ? service(PasskeyService::class) : null,
+                '$allowPasskeyRegistration' => $config['passkey']['allow_registration'] ?? false,
             ]);
+    }
+
+    private function registerPasskeys(ServicesConfigurator $services, array $config, string $lockFactory): void
+    {
+        if (!class_exists(PublicKeyCredentialRpEntity::class)) {
+            throw new InvalidConfigurationException('Install "web-auth/webauthn-lib:^5.4.2" to enable passkeys.');
+        }
+
+        $passkey = $config['passkey'];
+        $cachePool = $this->registerCachePool($services, $config, 'dv_auth.passkey.challenge_cache');
+        $services->set(PasskeyConfiguration::class)->args([
+            $passkey['rp_id'],
+            $config['email']['project_name'],
+            $passkey['origins'] ?? ['https://' . $passkey['rp_id']],
+        ]);
+        $services->set(PasskeyChallengeStore::class)->args([
+            service($cachePool),
+            service($lockFactory),
+            service(PasskeyConfiguration::class),
+        ]);
+        $services->set(UserPasskeyRepository::class)->args([
+            service('doctrine'),
+            $config['user_class'],
+            $passkey['entity_class'],
+            service($config['user_repository']),
+        ]);
+        $services->set(PasskeyService::class)->autowire()
+            ->arg('$oauth', isset($config['oauth']) ? service(UserOAuthRepository::class) : null);
+        $services->set(RecentFullAuthentication::class)->autowire();
+        $services->set(RecentFullAuthenticationListener::class)->autowire()
+            ->tag('kernel.event_listener', [
+                'dispatcher' => 'security.event_dispatcher.' . $config['firewall'],
+                'event' => LoginSuccessEvent::class,
+            ]);
+
+        $services->set('dv_auth.passkey.login_limiter', RateLimiterFactory::class)->args([
+            [
+                'id' => 'dv_auth.passkey.login.' . $passkey['rp_id'],
+                'policy' => 'fixed_window',
+                'limit' => 20,
+                'interval' => '600 seconds',
+            ],
+            service('dv_auth.limiter_storage'),
+            service($lockFactory),
+        ]);
+        $services->set(PasskeyAuthenticator::class)->autowire()
+            ->arg('$loginLimiter', service('dv_auth.passkey.login_limiter'));
+        $services->set(PasskeyController::class)->autowire()
+            ->tag('controller.service_arguments')
+            ->tag('container.service_subscriber')
+            ->args([
+                '$loginLimiter' => service('dv_auth.passkey.login_limiter'),
+                '$accountRoute' => $config['account_route'] ?? 'user-account',
+                '$allowLinking' => $passkey['allow_linking'],
+            ]);
+    }
+
+    private static function passkeysEnabled(array $config): bool
+    {
+        return ($config['passkey']['allow_linking'] ?? false) || ($config['passkey']['allow_registration'] ?? false);
     }
 
     private function registerOAuth(ServicesConfigurator $services, array $config, string $lockFactory): void

@@ -2,6 +2,12 @@
 
 Секция `dv_auth.oauth` дополняет [конфигурацию веб-входа](README.md#веб-вход) сервисами `OAuthBrowserState`, `OAuthStateStore` и `OAuthAccountResolver`. Состояние OAuth и блокировки используют верхнеуровневые настройки хранилища `dv_auth`. С `memcached_service` бандл создаёт отдельный пул Symfony Cache для состояния OAuth. Все процессы, принимающие запросы, должны использовать общее хранилище кеша и общие блокировки.
 
+## Хранение
+
+[Схема PostgreSQL для новой установки](sql/user_oauth.sql) предполагает `user_auth(id INTEGER PRIMARY KEY)`. Каждая строка `user_oauth` связывает пользователя с внешним аккаунтом. `service` содержит имя сервиса из конфигурации. Репозиторий ищет аккаунт по паре `resource_owner` и `external_id`. Уникальное ограничение не даёт привязать один внешний аккаунт к двум пользователям. Перед добавлением ограничения в существующую таблицу проверьте, нет ли дубликатов.
+
+`external_name` и `external_email` хранят данные профиля. При отсутствии адреса у новой привязки сервис записывает пустую строку. `access_token` хранит JSON с токенами провайдера, включая refresh token при наличии. Ограничьте доступ к этому полю. `created_time` и `updated_time` заполняет сущность.
+
 ## Готовые маршруты
 
 Готовый контроллер поддерживает Google и Apple. Установите и настройте `druidvav/simple-oauth-bundle`, указав `user-oauth-connect` как маршрут возврата. Для форм привязки и отвязки включите Symfony CSRF и установите `symfony/expression-language`. Для хранения привязок подключите DoctrineBundle и Doctrine ORM. Включите Symfony Validator.
@@ -22,7 +28,7 @@ use Druidvav\AuthBundle\Entity\AbstractUserOAuth;
 class UserOAuth extends AbstractUserOAuth
 {
     #[ORM\ManyToOne(targetEntity: User::class)]
-    #[ORM\JoinColumn(name: 'user_id', nullable: false)]
+    #[ORM\JoinColumn(name: 'user_id', nullable: false, onDelete: 'CASCADE')]
     private User $user;
 
     public function getUser(): User

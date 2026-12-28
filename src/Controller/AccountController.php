@@ -12,7 +12,9 @@ use Druidvav\AuthBundle\Deletion\AccountDeletion;
 use Druidvav\AuthBundle\Form\AccountForm;
 use Druidvav\AuthBundle\Form\PasswordChangeForm;
 use Druidvav\AuthBundle\OAuth\OAuthProviders;
+use Druidvav\AuthBundle\Passkey\PasskeyService;
 use Druidvav\AuthBundle\Repository\UserOAuthRepository;
+use Druidvav\AuthBundle\Security\RecentFullAuthentication;
 use Druidvav\PageMetadataBundle\PageMetadata;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Form\FormError;
@@ -37,6 +39,9 @@ final class AccountController extends AbstractController
         private readonly string $accountRoute = 'user-account',
         private readonly ?PageMetadata $pageMetadata = null,
         private readonly ?UserOAuthRepository $oauthRepository = null,
+        private readonly ?PasskeyService $passkeys = null,
+        private readonly ?RecentFullAuthentication $recentAuthentication = null,
+        private readonly bool $allowPasskeyLinking = false,
     ) {
     }
 
@@ -125,6 +130,11 @@ final class AccountController extends AbstractController
         $providers = $user instanceof OAuthUserInterface ? $this->oauthProviders->names() : [];
         $links = $user instanceof OAuthUserInterface ? $this->oauthRepository?->findLinks($user) ?? [] : [];
         $canManageLinks = $fullyAuthenticated && $user->isLoginAllowed();
+        $passkeys = $this->passkeys?->list($user) ?? [];
+        $canManagePasskeys = $this->passkeys !== null && $canManageLinks && !$this->isGranted('IS_IMPERSONATOR');
+        $recentAuthentication = $canManagePasskeys && $this->recentAuthentication?->isRecent($request);
+        $hasPasskeyToRemove = $passkeys !== []
+            && ((string) $user->getPassword() !== '' || $links !== [] || count($passkeys) > 1);
 
         return $this->render('@DvAuth/account/account.html.twig', [
             'account_form' => $accountForm,
@@ -136,6 +146,13 @@ final class AccountController extends AbstractController
             'can_manage_links' => $canManageLinks,
             'can_unlink' => $canManageLinks && ($hasPassword || count($links) > 1),
             'fully_authenticated' => $fullyAuthenticated,
+            'passkeys' => $passkeys,
+            'show_passkeys' => $this->allowPasskeyLinking || $passkeys !== [],
+            'can_link_passkey' => $recentAuthentication && $this->allowPasskeyLinking,
+            'can_rename_passkey' => $canManagePasskeys,
+            'can_remove_passkey' => $recentAuthentication && $hasPasskeyToRemove,
+            'passkey_needs_recent_login' => !$recentAuthentication && ($canManagePasskeys || !$fullyAuthenticated)
+                && ($this->allowPasskeyLinking || $hasPasskeyToRemove),
         ]);
     }
 

@@ -8,6 +8,7 @@ use Druidvav\AuthBundle\Controller\AccountController;
 use Druidvav\AuthBundle\Controller\AccountDeletionController;
 use Druidvav\AuthBundle\Controller\LoginController;
 use Druidvav\AuthBundle\Controller\OAuthController;
+use Druidvav\AuthBundle\Controller\PasskeyController;
 use Druidvav\AuthBundle\Controller\RecoveryController;
 use Druidvav\AuthBundle\Controller\RegistrationController;
 use Druidvav\AuthBundle\Deletion\AccountDeletion;
@@ -24,19 +25,25 @@ use Druidvav\AuthBundle\OAuth\OAuthLogin;
 use Druidvav\AuthBundle\OAuth\OAuthProviders;
 use Druidvav\AuthBundle\OAuth\OAuthStateStore;
 use Druidvav\AuthBundle\OAuth\UserOAuthService;
+use Druidvav\AuthBundle\Passkey\PasskeyChallengeStore;
+use Druidvav\AuthBundle\Passkey\PasskeyConfiguration;
+use Druidvav\AuthBundle\Passkey\PasskeyService;
 use Druidvav\AuthBundle\Recovery\AccountRecovery;
 use Druidvav\AuthBundle\Recovery\RecoveryLimiter;
 use Druidvav\AuthBundle\Recovery\SignedAccountLinkResponseListener;
 use Druidvav\AuthBundle\Registration\RegistrationService;
 use Druidvav\AuthBundle\Repository\UserOAuthRepository;
+use Druidvav\AuthBundle\Repository\UserPasskeyRepository;
 use Druidvav\AuthBundle\Routing\AuthRouteLoader;
 use Druidvav\AuthBundle\Security\LoginSuccessHandler;
 use Druidvav\AuthBundle\Security\LoginTarget;
+use Druidvav\AuthBundle\Security\PasskeyAuthenticator;
 use Druidvav\AuthBundle\Security\ProgrammaticLogin;
 use Druidvav\AuthBundle\Security\UserChecker;
 use Druidvav\AuthBundle\Security\UserProvider;
 use Symfony\Bundle\FrameworkBundle\DependencyInjection\FrameworkExtension;
 use Symfony\Bundle\SecurityBundle\DependencyInjection\SecurityExtension;
+use Symfony\Bundle\SecurityBundle\DependencyInjection\Security\Factory\CustomAuthenticatorFactory;
 use Symfony\Bundle\SecurityBundle\DependencyInjection\Security\Factory\FormLoginFactory;
 use Symfony\Bundle\SecurityBundle\DependencyInjection\Security\Factory\RememberMeFactory;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
@@ -49,6 +56,8 @@ use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\MemcachedStore;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 use Symfony\Component\RateLimiter\Storage\CacheStorage;
+use Symfony\Component\Security\Http\Session\SessionAuthenticationStrategyInterface;
+use Webauthn\PublicKeyCredentialRpEntity;
 
 require __DIR__ . '/bootstrap.php';
 
@@ -76,6 +85,7 @@ function loadSecurityConfig(array $authConfig, array ...$securityConfigs): array
     $authExtension = (new DvAuthBundle())->getContainerExtension();
     $securityExtension = new SecurityExtension();
     $securityExtension->addAuthenticatorFactory(new FormLoginFactory());
+    $securityExtension->addAuthenticatorFactory(new CustomAuthenticatorFactory());
     $securityExtension->addAuthenticatorFactory(new RememberMeFactory());
     $container->registerExtension($authExtension);
     $container->registerExtension($securityExtension);
@@ -149,7 +159,7 @@ $webConfig = $providerConfig + [
 $recovery = loadConfig($webConfig);
 $routeLoader = $recovery->getDefinition(AuthRouteLoader::class);
 check($routeLoader->hasTag('routing.route_loader'), 'Auth route loader is not available to Symfony service routing.');
-check($routeLoader->getArguments() === [false, false], 'Auth route loader received incorrect defaults for password login.');
+check($routeLoader->getArguments() === [false, false, false, false], 'Auth route loader received incorrect defaults for password login.');
 check(!$recovery->hasDefinition(AccountDeletionController::class), 'Account deletion controller was registered while disabled.');
 check(!$recovery->hasDefinition(OAuthController::class), 'OAuth controller was registered without OAuth configuration.');
 check(!$default->hasDefinition(AccountController::class), 'The account controller requires web configuration.');
@@ -323,7 +333,7 @@ $controllerContainer = loadConfig($webConfig + [
     'account_route' => 'profile',
     'oauth' => $controllerConfig + ['continuation' => 'app.oauth_continuation'],
 ]);
-check($controllerContainer->getDefinition(AuthRouteLoader::class)->getArguments() === [true, false], 'Auth route loader did not receive the enabled OAuth setting.');
+check($controllerContainer->getDefinition(AuthRouteLoader::class)->getArguments() === [true, false, false, false], 'Auth route loader did not receive the enabled OAuth setting.');
 checkReference($controllerContainer->getDefinition(OAuthProviders::class)->getArgument('$locator'), 'dv.oauth.service_locator');
 check($controllerContainer->getDefinition(RecoveryController::class)->getArgument('$accountRoute') === 'profile', 'Recovery account route was ignored.');
 $pool = $controllerContainer->getDefinition('dv_auth.oauth.state_cache');
@@ -393,7 +403,7 @@ check($deletion->getArgument(0) === true, 'Enabled account deletion service rece
 checkReference($deletion->getArgument(1), 'app.user_repository');
 
 $deletionWeb = loadConfig($webConfig + ['account_deletion' => true, 'account_route' => 'profile']);
-check($deletionWeb->getDefinition(AuthRouteLoader::class)->getArguments() === [false, true], 'Auth route loader did not receive the enabled deletion setting.');
+check($deletionWeb->getDefinition(AuthRouteLoader::class)->getArguments() === [false, true, false, false], 'Auth route loader did not receive the enabled deletion setting.');
 $deletionController = $deletionWeb->getDefinition(AccountDeletionController::class);
 check($deletionController->isAutowired() && $deletionController->hasTag('controller.service_arguments') && $deletionController->hasTag('container.service_subscriber'), 'Account deletion controller service tags are incomplete.');
 check($deletionController->getArgument('$accountRoute') === 'profile', 'Account deletion did not receive the configured account route.');
@@ -426,5 +436,52 @@ foreach ([
 ] as $invalid) {
     expectException(InvalidConfigurationException::class, fn () => loadConfig($invalid), 'Invalid configuration was accepted.');
 }
+
+$passkeyConfig = ['entity_class' => 'Example\\Entity\\UserPasskey', 'rp_id' => 'example.com'];
+$passkeyLinking = $webConfig + ['passkey' => $passkeyConfig + ['allow_linking' => true]];
+$passkeyRegistration = $customConfig + ['passkey' => [
+    'allow_registration' => true,
+    'origins' => ['http://localhost:8000'],
+] + array_replace($passkeyConfig, ['rp_id' => 'localhost'])];
+
+$disabledPasskeys = loadConfig($webConfig + ['passkey' => []]);
+foreach ([PasskeyAuthenticator::class, PasskeyController::class, PasskeyService::class, UserPasskeyRepository::class] as $definition) {
+    check(!$disabledPasskeys->hasDefinition($definition), 'Disabled passkeys registered a service.');
+}
+check($disabledPasskeys->getDefinition(LoginController::class)->getArgument('$passkeyLogin') === false, 'Disabled passkeys are exposed on login.');
+expectException(InvalidConfigurationException::class, fn () => loadConfig($webConfig + ['passkey' => ['allow_linking' => true]]), 'Passkeys were enabled without an entity and RP ID.');
+expectException(InvalidConfigurationException::class, fn () => loadConfig($providerConfig + ['passkey' => $passkeyConfig + ['allow_linking' => true]]), 'Passkeys were enabled without web authentication.');
+expectException(InvalidConfigurationException::class, fn () => loadConfig($webConfig + ['passkey' => $passkeyConfig + ['origins' => []]]), 'An explicitly empty origin list was accepted.');
+
+if (!class_exists(PublicKeyCredentialRpEntity::class)) {
+    expectException(InvalidConfigurationException::class, fn () => loadConfig($passkeyLinking), 'Enabled passkeys did not require the WebAuthn library.');
+} else {
+    $linking = loadConfig($passkeyLinking);
+    check($linking->getDefinition(AuthRouteLoader::class)->getArguments() === [false, false, true, false], 'Passkey linking implicitly enabled registration.');
+    check($linking->getDefinition(PasskeyConfiguration::class)->getArguments() === ['example.com', 'Example', ['https://example.com']], 'Passkeys did not receive default RP configuration.');
+    check($linking->getDefinition(RegistrationController::class)->getArgument('$passkeys') === null, 'Disabled passkey registration received the passkey service.');
+    checkReference($linking->getDefinition(PasskeyChallengeStore::class)->getArgument(0), 'dv_auth.passkey.challenge_cache');
+    checkReference($linking->getDefinition(PasskeyChallengeStore::class)->getArgument(1), 'dv_auth.lock_factory');
+    checkReference($linking->getDefinition(PasskeyChallengeStore::class)->getArgument(2), PasskeyConfiguration::class);
+    checkReference($linking->getDefinition(UserPasskeyRepository::class)->getArgument(3), 'app.user_repository');
+    checkReference($linking->getDefinition(PasskeyAuthenticator::class)->getArgument('$loginLimiter'), 'dv_auth.passkey.login_limiter');
+    checkReference($linking->getDefinition(ProgrammaticLogin::class)->getArgument('$sessionAuthenticationStrategy'), SessionAuthenticationStrategyInterface::class);
+
+    $registrationOnly = loadConfig($passkeyRegistration);
+    check($registrationOnly->getDefinition(AuthRouteLoader::class)->getArguments() === [false, false, false, true], 'Passkey registration implicitly enabled linking.');
+    check($registrationOnly->getDefinition(AccountController::class)->getArgument('$allowPasskeyLinking') === false, 'Registration-only profiles can link passkeys.');
+    checkReference($registrationOnly->getDefinition(AccountController::class)->getArgument('$passkeys'), PasskeyService::class);
+    checkReference($registrationOnly->getDefinition(RegistrationController::class)->getArgument('$passkeys'), PasskeyService::class);
+    check($registrationOnly->getDefinition(PasskeyConfiguration::class)->getArguments() === ['localhost', 'Example', ['http://localhost:8000']], 'Passkeys ignored explicitly configured origins.');
+    checkReference($registrationOnly->getDefinition(PasskeyChallengeStore::class)->getArgument(0), 'app.auth_cache');
+    checkReference($registrationOnly->getDefinition(PasskeyChallengeStore::class)->getArgument(1), 'app.auth_locks');
+}
+
+$firewalls = loadSecurityConfig($passkeyLinking, $securityConfig, ['firewalls' => ['main' => ['custom_authenticators' => ['app.authenticator']]]])['firewalls'];
+check(array_keys($firewalls) === ['dev', 'other', 'main'], 'Passkeys changed firewall order.');
+check(!isset($firewalls['other']['custom_authenticators']), 'Passkeys were registered on an unrelated firewall.');
+check($firewalls['main']['custom_authenticators'] === ['app.authenticator', PasskeyAuthenticator::class], 'Passkeys did not retain other custom authenticators.');
+check($firewalls['main']['entry_point'] === 'form_login', 'Passkeys displaced the login form as the entry point.');
+expectException(InvalidConfigurationException::class, fn () => loadSecurityConfig($passkeyLinking, $securityConfig, ['firewalls' => ['main' => ['stateless' => true]]]), 'Passkeys were enabled on a stateless firewall.');
 
 echo "Auth configuration checks passed.\n";

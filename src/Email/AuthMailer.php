@@ -34,6 +34,13 @@ final readonly class AuthMailer
             ->setLocale($locale ?? $user->getLocale());
     }
 
+    public function passkeyChanged(AuthUserInterface $user, bool $added, ?string $locale = null): Message
+    {
+        return $this->factory
+            ->passkeyChanged($user, $added)
+            ->setLocale($locale ?? $user->getLocale());
+    }
+
     public function passwordReset(AuthUserInterface $user, ?string $locale = null): Message
     {
         return $this->factory

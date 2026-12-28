@@ -51,6 +51,11 @@
                         {% endif %}
                     </div>
                 </div>
+                {% block account_passkeys %}
+                    {% if show_passkeys %}
+                        {% include '@DvAuth/account/_passkeys.html.twig' %}
+                    {% endif %}
+                {% endblock %}
                 {% block account_deletion %}
                     {% if account_deletion %}
                         <div class="card mb-3 border-danger">

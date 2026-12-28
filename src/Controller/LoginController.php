@@ -25,6 +25,7 @@ final class LoginController extends AbstractController
         private readonly string $successRoute,
         private readonly ?PageMetadata $pageMetadata = null,
         private readonly OAuthProviders $oauthProviders = new OAuthProviders(),
+        private readonly bool $passkeyLogin = false,
     ) {
     }
 
@@ -32,7 +33,8 @@ final class LoginController extends AbstractController
     public function login(Request $request): Response
     {
         $this->loginTarget->remember($request);
-        if ($this->security->isGranted('IS_AUTHENTICATED_FULLY')) {
+        $reauthenticate = $this->passkeyLogin && ($request->query->all()['reauthenticate'] ?? null) === '1';
+        if ($this->security->isGranted('IS_AUTHENTICATED_FULLY') && !$reauthenticate) {
             $target = $this->loginTarget->consume($request);
 
             return $target === null ? $this->redirectToRoute($this->successRoute) : $this->redirect($target);
@@ -45,6 +47,7 @@ final class LoginController extends AbstractController
             'last_username' => $this->authenticationUtils->getLastUsername(),
             'remembered' => $this->security->isGranted('IS_AUTHENTICATED_REMEMBERED'),
             'oauth_providers' => $this->oauthProviders->names(),
+            'passkey_login' => $this->passkeyLogin,
         ]);
     }
 

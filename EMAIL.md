@@ -21,6 +21,7 @@ dv_auth:
 | `registration($user, $password = '', $locale = null)` | Регистрация со ссылкой для подтверждения адреса и необязательным паролем |
 | `registrationPreview($user, $locale = null)` | Предпросмотр письма о регистрации |
 | `restore($user, $locale = null)` | Ссылка для восстановления пароля |
+| `passkeyChanged($user, $added, $locale = null)` | Уведомление о добавлении (`true`) или удалении (`false`) ключа доступа |
 | `passwordReset($user, $locale = null)` | Уведомление о сбросе пароля |
 | `changedToNewEmail($user, $locale = null)` | Ссылка для подтверждения нового адреса |
 | `changedFromOldEmail($user, $oldEmail)` | Уведомление на прежний адрес |

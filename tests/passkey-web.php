@@ -1,0 +1,187 @@
+<?php
+
+namespace Druidvav\AuthBundle\Tests;
+
+use Druidvav\AuthBundle\Contract\RegistrationUserInterface;
+use Druidvav\AuthBundle\Controller\PasskeyController;
+use Druidvav\AuthBundle\Controller\RegistrationController;
+use Druidvav\AuthBundle\Form\RegistrationForm;
+use Druidvav\AuthBundle\Passkey\PasskeyService;
+use Druidvav\AuthBundle\Registration\RegistrationService;
+use Druidvav\AuthBundle\Routing\AuthRouteLoader;
+use Druidvav\AuthBundle\Security\RecentFullAuthentication;
+use ReflectionClass;
+use Symfony\Bundle\FrameworkBundle\Routing\AttributeRouteControllerLoader;
+use Symfony\Component\Config\FileLocator;
+use Symfony\Component\Config\Loader\LoaderResolver;
+use Symfony\Component\DependencyInjection\Container;
+use Symfony\Component\Form\AbstractTypeExtension;
+use Symfony\Component\Form\Extension\Core\Type\CheckboxType;
+use Symfony\Component\Form\Extension\Csrf\CsrfExtension;
+use Symfony\Component\Form\Extension\Validator\ValidatorExtension;
+use Symfony\Component\Form\FormBuilderInterface;
+use Symfony\Component\Form\Forms;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\HttpFoundation\Session\Session;
+use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Symfony\Component\RateLimiter\RateLimiterFactory;
+use Symfony\Component\RateLimiter\Storage\InMemoryStorage;
+use Symfony\Component\Routing\Loader\ContainerLoader;
+use Symfony\Component\Routing\Loader\PhpFileLoader;
+use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
+use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
+use Symfony\Component\Security\Core\Exception\AccessDeniedException;
+use Symfony\Component\Security\Csrf\CsrfTokenManager;
+use Symfony\Component\Security\Csrf\TokenStorage\SessionTokenStorage;
+use Symfony\Component\Translation\Translator;
+use Symfony\Component\Validator\Constraints\IsTrue;
+use Symfony\Component\Validator\Validation;
+
+require __DIR__ . '/bootstrap.php';
+
+final class PasskeyRegistrationUser extends TestUser implements RegistrationUserInterface
+{
+    public ?int $id = null;
+    public ?string $password = null;
+    private string $fullName = '';
+
+    public function getFullName(): string
+    {
+        return $this->fullName;
+    }
+
+    public function setFullName(string $fullName): self
+    {
+        $this->fullName = $fullName;
+
+        return $this;
+    }
+}
+
+foreach ([[false, false], [true, false], [false, true], [true, true]] as [$linking, $registration]) {
+    $container = new Container();
+    $container->set(AuthRouteLoader::class, new AuthRouteLoader(false, false, $linking, $registration));
+    $loader = new PhpFileLoader(new FileLocator(dirname(__DIR__) . '/config'));
+    new LoaderResolver([$loader, new ContainerLoader($container), new AttributeRouteControllerLoader()]);
+    $routes = $loader->load('routes.php');
+
+    foreach ([
+        'dv_auth_passkey_login_options' => $linking || $registration,
+        'dv_auth_passkey_login_complete' => $linking || $registration,
+        'dv_auth_passkey_link_options' => $linking,
+        'dv_auth_passkey_link_complete' => $linking,
+        'dv_auth_passkey_rename' => $linking || $registration,
+        'dv_auth_passkey_remove' => $linking || $registration,
+        'dv_auth_passkey_registration' => $registration,
+        'dv_auth_passkey_registration_options' => $registration,
+        'dv_auth_passkey_registration_complete' => $registration,
+    ] as $route => $enabled) {
+        $definition = $routes->get($route);
+        check(($definition !== null) === $enabled, 'Passkey route did not respect its feature flags: ' . $route);
+        if ($definition !== null && $route !== 'dv_auth_passkey_registration') {
+            check($definition->getMethods() === ['POST'], 'Mutating passkey route accepted a non-POST method.');
+        }
+    }
+    check($routes->get('user-register') !== null && $routes->get('user-login') !== null, 'Passkey flags hid password registration or login.');
+}
+
+$requests = new RequestStack();
+$request = Request::create('/account/passkey/options', 'POST');
+$request->setSession(new Session(new MockArraySessionStorage()));
+$requests->push($request);
+$csrf = new CsrfTokenManager(storage: new SessionTokenStorage($requests));
+$forms = Forms::createFormFactoryBuilder()
+    ->addExtension(new ValidatorExtension(Validation::createValidator()))
+    ->addExtension(new CsrfExtension($csrf))
+    ->addTypeExtension(new class extends AbstractTypeExtension {
+        public static function getExtendedTypes(): iterable
+        {
+            return [RegistrationForm::class];
+        }
+
+        public function buildForm(FormBuilderInterface $builder, array $options): void
+        {
+            $builder->add('consent', CheckboxType::class, ['mapped' => false, 'constraints' => [new IsTrue()]]);
+        }
+    })
+    ->getFormFactory();
+
+$options = ['passkey_registration' => true, 'csrf_token_id' => 'dv_auth_passkey_registration'];
+$submission = [
+    'email' => 'account@example.com',
+    'fullName' => 'Example Person',
+    'consent' => '1',
+    '_token' => $csrf->getToken('dv_auth_passkey_registration')->getValue(),
+];
+foreach ([
+    [[], true],
+    [['fullName' => ''], false],
+    [['email' => ''], false],
+    [['consent' => null], false],
+    [['_token' => 'invalid'], false],
+    [['newPassword' => ['first' => 'password', 'second' => 'password']], false],
+] as [$changes, $expected]) {
+    $user = new PasskeyRegistrationUser();
+    $form = $forms->create(RegistrationForm::class, $user, $options);
+    check(!$form->has('newPassword') && $form->has('consent'), 'Passkey form did not preserve registration extensions.');
+    $form->submit($changes + $submission);
+    check($form->isValid() === $expected, 'Passkey form did not validate fields, extensions and CSRF.');
+    check($user->getPassword() === null, 'Passkey registration set a password.');
+}
+
+$passwordForm = $forms->create(RegistrationForm::class, new PasskeyRegistrationUser());
+check($passwordForm->has('newPassword') && $passwordForm->has('consent'), 'The original registration form changed.');
+
+$passkeys = (new ReflectionClass(PasskeyService::class))->newInstanceWithoutConstructor();
+$service = (new ReflectionClass(RegistrationService::class))->newInstanceWithoutConstructor();
+$limiter = new RateLimiterFactory(['id' => 'passkey-web', 'policy' => 'fixed_window', 'limit' => 2, 'interval' => '1 minute'], new InMemoryStorage());
+$translator = new Translator('en');
+$registrationController = new RegistrationController($service, $limiter, $translator, PasskeyRegistrationUser::class, 'home', passkeys: $passkeys);
+expectException(NotFoundHttpException::class, fn () => $registrationController->passkeyRegistration(), 'Disabled passkey registration page was accessible.');
+expectException(NotFoundHttpException::class, fn () => $registrationController->passkeyOptions($request), 'Disabled signup challenge was accessible.');
+expectException(NotFoundHttpException::class, fn () => $registrationController->passkeyComplete($request), 'Disabled signup verification was accessible.');
+
+$storage = new TokenStorage();
+$recent = new RecentFullAuthentication($storage);
+$authorization = new class {
+    public bool $fullyAuthenticated = false;
+    public bool $impersonator = false;
+
+    public function isGranted(string $attribute): bool
+    {
+        return match ($attribute) {
+            'IS_AUTHENTICATED_FULLY' => $this->fullyAuthenticated,
+            'IS_IMPERSONATOR' => $this->impersonator,
+        };
+    }
+};
+$container = new Container();
+$container->set('security.token_storage', $storage);
+$container->set('security.authorization_checker', $authorization);
+$container->set('security.csrf.token_manager', $csrf);
+$linkingController = new PasskeyController($passkeys, $recent, $limiter, $translator, 'user-account', true);
+$linkingController->setContainer($container);
+$signupOnlyController = new PasskeyController($passkeys, $recent, $limiter, $translator, 'user-account', false);
+$signupOnlyController->setContainer($container);
+
+$user = new TestUser();
+$token = new UsernamePasswordToken($user, 'main', $user->getRoles());
+$storage->setToken($token);
+expectException(AccessDeniedException::class, fn () => $linkingController->linkOptions($request), 'Linking accepted remembered authentication.');
+$authorization->fullyAuthenticated = true;
+expectException(AccessDeniedException::class, fn () => $linkingController->linkOptions($request), 'Linking accepted a login without recent proof.');
+expectException(AccessDeniedException::class, fn () => $linkingController->remove($request, 1), 'Removal accepted a login without recent proof.');
+
+$recent->record($token);
+expectException(AccessDeniedException::class, fn () => $linkingController->linkOptions($request), 'Linking accepted a missing CSRF token.');
+expectException(AccessDeniedException::class, fn () => $linkingController->remove($request, 1), 'Removal accepted a missing CSRF token.');
+expectException(NotFoundHttpException::class, fn () => $signupOnlyController->linkOptions($request), 'Signup-only mode accepted a link challenge.');
+expectException(NotFoundHttpException::class, fn () => $signupOnlyController->linkComplete($request), 'Signup-only mode accepted link verification.');
+
+$authorization->impersonator = true;
+$request->request->set('_token', $csrf->getToken('dv_auth_passkey_rename_1')->getValue());
+expectException(AccessDeniedException::class, fn () => $linkingController->rename($request, 1), 'Impersonated authentication could rename a passkey.');
+
+echo "Passkey route flags, signup form extensions and profile authorization passed.\n";

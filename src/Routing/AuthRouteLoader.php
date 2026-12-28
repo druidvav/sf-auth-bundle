@@ -6,6 +6,7 @@ use Druidvav\AuthBundle\Controller\AccountController;
 use Druidvav\AuthBundle\Controller\AccountDeletionController;
 use Druidvav\AuthBundle\Controller\LoginController;
 use Druidvav\AuthBundle\Controller\OAuthController;
+use Druidvav\AuthBundle\Controller\PasskeyController;
 use Druidvav\AuthBundle\Controller\RecoveryController;
 use Druidvav\AuthBundle\Controller\RegistrationController;
 use Symfony\Component\Config\Loader\Loader;
@@ -16,6 +17,8 @@ final readonly class AuthRouteLoader
     public function __construct(
         private bool $oauth,
         private bool $accountDeletion,
+        private bool $passkeyLinking = false,
+        private bool $passkeyRegistration = false,
     ) {
     }
 
@@ -23,13 +26,29 @@ final readonly class AuthRouteLoader
     {
         $routes = $loader->import(LoginController::class, 'attribute');
         $routes->addCollection($loader->import(RecoveryController::class, 'attribute'));
-        $routes->addCollection($loader->import(RegistrationController::class, 'attribute'));
+        $registration = $loader->import(RegistrationController::class, 'attribute');
+        if (!$this->passkeyRegistration) {
+            $registration->remove([
+                'dv_auth_passkey_registration',
+                'dv_auth_passkey_registration_options',
+                'dv_auth_passkey_registration_complete',
+            ]);
+        }
+        $routes->addCollection($registration);
         $routes->addCollection($loader->import(AccountController::class, 'attribute'));
         if ($this->oauth) {
             $routes->addCollection($loader->import(OAuthController::class, 'attribute'));
         }
         if ($this->accountDeletion) {
             $routes->addCollection($loader->import(AccountDeletionController::class, 'attribute'));
+        }
+
+        if ($this->passkeyLinking || $this->passkeyRegistration) {
+            $passkeys = $loader->import(PasskeyController::class, 'attribute');
+            if (!$this->passkeyLinking) {
+                $passkeys->remove(['dv_auth_passkey_link_options', 'dv_auth_passkey_link_complete']);
+            }
+            $routes->addCollection($passkeys);
         }
 
         return $routes;

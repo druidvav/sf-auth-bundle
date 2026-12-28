@@ -12,6 +12,12 @@
             {{ form(form) }}
 
             <div class="links">
+                {% if passkey_registration %}
+                    <a href="{{ path('dv_auth_passkey_registration') }}" data-passkey-supported hidden>
+                        {{ 'passkey.register'|trans([], 'auth') }}
+                    </a>
+                    {% include '@DvAuth/passkey/_browser.html.twig' %}
+                {% endif %}
                 <a href="{{ path('user-login') }}">{{ 'action.login'|trans([], 'auth') }}</a>
                 <a href="{{ path('user-password-reset') }}">{{ 'action.reset_password'|trans([], 'auth') }}</a>
             </div>

@@ -249,7 +249,7 @@ class OAuthController extends AbstractController
         }
 
         try {
-            $this->programmaticLogin->authenticate($user, rememberMe: true);
+            $this->programmaticLogin->authenticate($user, rememberMe: true, recentAuthentication: true);
         } catch (UserNotFoundException) {
             return $this->oauthFailure($title, 'error_no_user', flash: $flash);
         }

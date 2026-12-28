@@ -1,0 +1,7 @@
+{% extends "email/email.html.twig" %}
+
+{% block body %}
+    <h3>{{ added ? 'В вашу учётную запись добавлен ключ доступа' : 'Из вашей учётной записи удалён ключ доступа' }}</h3>
+    <p>{{ email_context.projectName }} · {{ user.email }}</p>
+    <p>Если вы этого не делали, проверьте способы входа в профиле и обратитесь в поддержку — <a href="mailto:{{ email_context.supportEmail }}">{{ email_context.supportEmail }}</a>.</p>
+{% endblock %}

@@ -74,6 +74,16 @@ foreach (['/{_locale}/user', '/user'] as $prefix) {
         check(str_contains($html, '/confirm/15/preview'), 'The preview did not render with its placeholder token.');
         check(!str_contains($html, '1970') && !str_contains($html, '(UTC)'), 'The preview rendered a placeholder deadline.');
 
+        $subjects = [];
+        foreach ([true, false] as $added) {
+            $notice = $factory->passkeyChanged($user, $added)->setLocale($locale);
+            $subjects[] = $config->render($config->getSubjectTemplatePath($notice), $notice->getVars());
+            $html = $config->render($config->getHtmlBodyTemplatePath($notice), $notice->getVars());
+            check($notice->getTo() === $user->getEmail(), 'The passkey notice was sent to the wrong user.');
+            check(str_contains($html, 'support@example.test') && str_contains($html, $user->getEmail()), 'Passkey notice lacks contact information.');
+        }
+        check($subjects[0] !== $subjects[1], 'Passkey addition and removal have identical subjects.');
+
         $targetEmail = 'new+profile@example.test';
         $pending = $factory->emailChangeRequested($user, $targetEmail, $link)->setLocale($locale);
         $subject = $config->render($config->getSubjectTemplatePath($pending), $pending->getVars());

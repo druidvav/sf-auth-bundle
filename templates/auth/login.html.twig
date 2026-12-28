@@ -60,6 +60,22 @@
                     </div>
                 </div>
             </form>
+            {% block login_passkey %}
+                {% if passkey_login %}
+                    <div class="mt-3" data-passkey
+                         data-options="{{ path('dv_auth_passkey_login_options') }}"
+                         data-complete="{{ path('dv_auth_passkey_login_complete') }}"
+                         data-token="{{ csrf_token('dv_auth_passkey_login') }}"
+                         data-error="{{ 'passkey.error'|trans([], 'auth') }}"
+                         data-remember-me="_remember_me">
+                        <button class="btn btn-lg btn-outline-primary w-100" type="button" data-passkey-start hidden>
+                            {{ 'passkey.login'|trans([], 'auth') }}
+                        </button>
+                        <p class="text-danger mt-2 mb-0" role="alert" data-passkey-status hidden></p>
+                    </div>
+                    {% include '@DvAuth/passkey/_browser.html.twig' %}
+                {% endif %}
+            {% endblock %}
             {% if remembered %}
                 <form action="{{ path('user-switch-account') }}" method="post" class="mt-3">
                     <input type="hidden" name="_token" value="{{ csrf_token('switch-account') }}">
