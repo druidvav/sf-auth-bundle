@@ -63,6 +63,15 @@ check($oauthMatcher->match('/connect/apple/complete')['_route'] === 'user-oauth-
 check($oauthRoutes->get('user-switch-account') !== null, 'Enabling OAuth removed the account switch.');
 expectException(ResourceNotFoundException::class, fn () => (new UrlMatcher($routes, new RequestContext()))->match('/oauth/google'), 'Disabled OAuth redirect could be matched.');
 
+$withoutRegistration = loadAuthRoutes(oauth: true, passkeyLinking: true, registrationEnabled: false);
+check(array_keys($withoutRegistration->all()) === array_keys(array_diff_key($oauthRoutes->all(), [
+    'user-register' => true,
+    'user-register-result' => true,
+])), 'Disabling registration did not remove only the registration routes.');
+$disabledMatcher = new UrlMatcher($withoutRegistration, new RequestContext());
+expectException(ResourceNotFoundException::class, fn () => $disabledMatcher->match('/register'), 'Disabled password registration URL was reachable.');
+expectException(ResourceNotFoundException::class, fn () => $disabledMatcher->match('/register/success'), 'Disabled registration result URL was reachable.');
+
 $routes = $oauthRoutes;
 $routes->addPrefix('/{_locale}/user');
 $routes->add('home', new Route('/{_locale}'));
@@ -120,7 +129,10 @@ $twig = new Environment(new ChainLoader([
     new ArrayLoader(['skeleton.twig' => '{% block body %}{% endblock %}']),
     $filesystem,
 ]), ['strict_variables' => true]);
-$twig->addFunction(new TwigFunction('path', $router->generate(...)));
+$templateRouter = $router;
+$twig->addFunction(new TwigFunction('path', function (string $route, array $parameters = []) use (&$templateRouter): string {
+    return $templateRouter->generate($route, $parameters);
+}));
 $twig->addFunction(new TwigFunction('csrf_token', fn (string $id) => $csrf->getToken($id)->getValue()));
 $translator = new Translator('hy');
 $translator->addLoader('yaml', new YamlFileLoader());
@@ -179,6 +191,20 @@ foreach ([[], ['google'], ['apple'], ['google', 'apple']] as $providers) {
     check($xpath->query('//div[@data-passkey]/a')->length === count($providers), 'Passkey and OAuth buttons must share a group.');
     check($xpath->query('//div[@data-passkey]/button[@data-passkey-start]/i[contains(@class, "fa-key")]')->length === 1, 'Missing passkey button or key icon.');
 }
+
+$withoutRegistration->addPrefix('/{_locale}/user');
+$templateRouter = new UrlGenerator($withoutRegistration, $context);
+$withoutRegistrationController = new LoginController(
+    $target, $authenticationUtils, $security, $translator, 'home',
+    passkeyLogin: true,
+    registrationEnabled: false,
+);
+$withoutRegistrationController->setContainer($container);
+$html = $withoutRegistrationController->login($login)->getContent();
+check(!str_contains($html, '/hy/user/register'), 'Disabled signup was linked on the login page.');
+check(str_contains($html, '/hy/user/password-reset'), 'Disabled signup hid account recovery on the login page.');
+check(str_contains($html, 'data-passkey-start'), 'Disabled signup hid passkey login.');
+$templateRouter = $router;
 
 $authorization->remembered = true;
 $login->attributes->set(SecurityRequestAttributes::AUTHENTICATION_ERROR, new BadCredentialsException('<script>fixture</script>'));

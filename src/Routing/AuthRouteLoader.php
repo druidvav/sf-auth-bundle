@@ -19,6 +19,7 @@ final readonly class AuthRouteLoader
         private bool $accountDeletion,
         private bool $passkeyLinking = false,
         private bool $passkeyRegistration = false,
+        private bool $registrationEnabled = true,
     ) {
     }
 
@@ -26,15 +27,17 @@ final readonly class AuthRouteLoader
     {
         $routes = $loader->import(LoginController::class, 'attribute');
         $routes->addCollection($loader->import(RecoveryController::class, 'attribute'));
-        $registration = $loader->import(RegistrationController::class, 'attribute');
-        if (!$this->passkeyRegistration) {
-            $registration->remove([
-                'dv_auth_passkey_registration',
-                'dv_auth_passkey_registration_options',
-                'dv_auth_passkey_registration_complete',
-            ]);
+        if ($this->registrationEnabled) {
+            $registration = $loader->import(RegistrationController::class, 'attribute');
+            if (!$this->passkeyRegistration) {
+                $registration->remove([
+                    'dv_auth_passkey_registration',
+                    'dv_auth_passkey_registration_options',
+                    'dv_auth_passkey_registration_complete',
+                ]);
+            }
+            $routes->addCollection($registration);
         }
-        $routes->addCollection($registration);
         $routes->addCollection($loader->import(AccountController::class, 'attribute'));
         if ($this->oauth) {
             $routes->addCollection($loader->import(OAuthController::class, 'attribute'));

@@ -159,7 +159,7 @@ $webConfig = $providerConfig + [
 $recovery = loadConfig($webConfig);
 $routeLoader = $recovery->getDefinition(AuthRouteLoader::class);
 check($routeLoader->hasTag('routing.route_loader'), 'Auth route loader is not available to Symfony service routing.');
-check($routeLoader->getArguments() === [false, false, false, false], 'Auth route loader received incorrect defaults for password login.');
+check($routeLoader->getArguments() === [false, false, false, false, true], 'Auth route loader received incorrect defaults for password login.');
 check(!$recovery->hasDefinition(AccountDeletionController::class), 'Account deletion controller was registered while disabled.');
 check(!$recovery->hasDefinition(OAuthController::class), 'OAuth controller was registered without OAuth configuration.');
 check(!$default->hasDefinition(AccountController::class), 'The account controller requires web configuration.');
@@ -174,6 +174,7 @@ foreach ([AccountForm::class, PasswordChangeForm::class] as $type) {
 $loginController = $recovery->getDefinition(LoginController::class);
 check($loginController->isAutowired() && $loginController->hasTag('controller.service_arguments') && $loginController->hasTag('container.service_subscriber'), 'Login controller service tags are incomplete.');
 check($loginController->getArgument('$successRoute') === 'homepage', 'Login success route was ignored.');
+check($loginController->getArgument('$registrationEnabled') === true, 'Self-registration should be enabled by default.');
 check($recovery->getDefinition(OAuthProviders::class)->getArgument('$locator') === null, 'Password login received an OAuth service locator without OAuth configuration.');
 check($recovery->getDefinition(LoginTarget::class)->getArgument('$firewallName') === 'main', 'Login target firewall was ignored.');
 check($recovery->getDefinition(LoginSuccessHandler::class)->getArgument('$defaultSuccessRoute') === 'homepage', 'Login handler default success route was ignored.');
@@ -329,11 +330,27 @@ check($customRegistration->getArgument(0)['limit'] === 7 && $customRegistration-
 checkReference($customRegistration->getArgument(2), 'app.auth_locks');
 
 $controllerConfig = ['entity_class' => 'Example\\Entity\\UserOAuth'];
+$disabledRegistration = ['registration' => ['enabled' => false]];
+$withoutRegistration = loadConfig($webConfig + $disabledRegistration + ['oauth' => $controllerConfig]);
+foreach ([RegistrationController::class, RegistrationService::class, RegistrationForm::class, 'dv_auth.registration.limiter'] as $id) {
+    check(!$withoutRegistration->hasDefinition($id), 'Disabled registration registered a service: ' . $id);
+}
+foreach ([LoginController::class, OAuthController::class, RecoveryController::class, AccountController::class] as $id) {
+    check($withoutRegistration->hasDefinition($id), 'Disabled registration hid an existing account service: ' . $id);
+}
+check($withoutRegistration->getDefinition(AuthRouteLoader::class)->getArguments() === [true, false, false, false, false], 'Auth route loader ignored disabled registration.');
+check($withoutRegistration->getDefinition(LoginController::class)->getArgument('$registrationEnabled') === false, 'Login controller ignored disabled registration.');
+check($withoutRegistration->getDefinition(OAuthLogin::class)->getArgument('$allowRegistration') === false, 'OAuth login can register when registration is disabled.');
+check($withoutRegistration->getDefinition(UserOAuthService::class)->getArgument('$allowRegistration') === false, 'OAuth account storage can register when registration is disabled.');
+expectException(InvalidConfigurationException::class, fn () => loadConfig($webConfig + $disabledRegistration + [
+    'oauth' => $controllerConfig + ['allow_registration' => true],
+]), 'OAuth registration was accepted with registration disabled.');
+
 $controllerContainer = loadConfig($webConfig + [
     'account_route' => 'profile',
     'oauth' => $controllerConfig + ['continuation' => 'app.oauth_continuation'],
 ]);
-check($controllerContainer->getDefinition(AuthRouteLoader::class)->getArguments() === [true, false, false, false], 'Auth route loader did not receive the enabled OAuth setting.');
+check($controllerContainer->getDefinition(AuthRouteLoader::class)->getArguments() === [true, false, false, false, true], 'Auth route loader did not receive the enabled OAuth setting.');
 checkReference($controllerContainer->getDefinition(OAuthProviders::class)->getArgument('$locator'), 'dv.oauth.service_locator');
 check($controllerContainer->getDefinition(RecoveryController::class)->getArgument('$accountRoute') === 'profile', 'Recovery account route was ignored.');
 $pool = $controllerContainer->getDefinition('dv_auth.oauth.state_cache');
@@ -403,7 +420,7 @@ check($deletion->getArgument(0) === true, 'Enabled account deletion service rece
 checkReference($deletion->getArgument(1), 'app.user_repository');
 
 $deletionWeb = loadConfig($webConfig + ['account_deletion' => true, 'account_route' => 'profile']);
-check($deletionWeb->getDefinition(AuthRouteLoader::class)->getArguments() === [false, true, false, false], 'Auth route loader did not receive the enabled deletion setting.');
+check($deletionWeb->getDefinition(AuthRouteLoader::class)->getArguments() === [false, true, false, false, true], 'Auth route loader did not receive the enabled deletion setting.');
 $deletionController = $deletionWeb->getDefinition(AccountDeletionController::class);
 check($deletionController->isAutowired() && $deletionController->hasTag('controller.service_arguments') && $deletionController->hasTag('container.service_subscriber'), 'Account deletion controller service tags are incomplete.');
 check($deletionController->getArgument('$accountRoute') === 'profile', 'Account deletion did not receive the configured account route.');
@@ -418,6 +435,7 @@ foreach ([
     array_replace($webConfig, ['memcached_service' => '  ']),
     $webConfig + ['cache_pool' => 'app.auth_cache', 'lock_factory' => 'app.auth_locks'],
     $webConfig + ['recovery' => ['enabled' => false]],
+    $webConfig + ['registration' => ['enabled' => 'false']],
     $webConfig + ['registration' => ['limit' => 0]],
     $webConfig + ['registration' => ['interval' => 0]],
     $providerConfig + ['registration' => ['limit' => 5]],
@@ -438,6 +456,9 @@ foreach ([
 }
 
 $passkeyConfig = ['entity_class' => 'Example\\Entity\\UserPasskey', 'rp_id' => 'example.com'];
+expectException(InvalidConfigurationException::class, fn () => loadConfig($webConfig + $disabledRegistration + [
+    'passkey' => $passkeyConfig + ['allow_registration' => true],
+]), 'Passkey registration was accepted with registration disabled.');
 $passkeyLinking = $webConfig + ['passkey' => $passkeyConfig + ['allow_linking' => true]];
 $passkeyRegistration = $customConfig + ['passkey' => [
     'allow_registration' => true,
@@ -457,7 +478,7 @@ if (!class_exists(PublicKeyCredentialRpEntity::class)) {
     expectException(InvalidConfigurationException::class, fn () => loadConfig($passkeyLinking), 'Enabled passkeys did not require the WebAuthn library.');
 } else {
     $linking = loadConfig($passkeyLinking);
-    check($linking->getDefinition(AuthRouteLoader::class)->getArguments() === [false, false, true, false], 'Passkey linking implicitly enabled registration.');
+    check($linking->getDefinition(AuthRouteLoader::class)->getArguments() === [false, false, true, false, true], 'Passkey linking implicitly enabled registration.');
     check($linking->getDefinition(PasskeyConfiguration::class)->getArguments() === ['example.com', 'Example', ['https://example.com']], 'Passkeys did not receive default RP configuration.');
     check($linking->getDefinition(RegistrationController::class)->getArgument('$passkeys') === null, 'Disabled passkey registration received the passkey service.');
     checkReference($linking->getDefinition(PasskeyChallengeStore::class)->getArgument(0), 'dv_auth.passkey.challenge_cache');
@@ -467,8 +488,12 @@ if (!class_exists(PublicKeyCredentialRpEntity::class)) {
     checkReference($linking->getDefinition(PasskeyAuthenticator::class)->getArgument('$loginLimiter'), 'dv_auth.passkey.login_limiter');
     checkReference($linking->getDefinition(ProgrammaticLogin::class)->getArgument('$sessionAuthenticationStrategy'), SessionAuthenticationStrategyInterface::class);
 
+    $linkingWithoutRegistration = loadConfig($passkeyLinking + $disabledRegistration);
+    check($linkingWithoutRegistration->getDefinition(AuthRouteLoader::class)->getArguments() === [false, false, true, false, false], 'Disabled registration hid passkey linking routes.');
+    check($linkingWithoutRegistration->getDefinition(LoginController::class)->getArgument('$passkeyLogin') === true, 'Disabled registration hid passkey login.');
+
     $registrationOnly = loadConfig($passkeyRegistration);
-    check($registrationOnly->getDefinition(AuthRouteLoader::class)->getArguments() === [false, false, false, true], 'Passkey registration implicitly enabled linking.');
+    check($registrationOnly->getDefinition(AuthRouteLoader::class)->getArguments() === [false, false, false, true, true], 'Passkey registration implicitly enabled linking.');
     check($registrationOnly->getDefinition(AccountController::class)->getArgument('$allowPasskeyLinking') === false, 'Registration-only profiles can link passkeys.');
     checkReference($registrationOnly->getDefinition(AccountController::class)->getArgument('$passkeys'), PasskeyService::class);
     checkReference($registrationOnly->getDefinition(RegistrationController::class)->getArgument('$passkeys'), PasskeyService::class);

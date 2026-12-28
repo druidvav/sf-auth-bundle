@@ -98,6 +98,10 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
             })
             ->thenInvalid('Configure "user_class", "user_repository", "firewall", "success_route" and "email" for web authentication.');
         $root->validate()
+            ->ifTrue(static fn (array $config): bool => !($config['registration']['enabled'] ?? true)
+                && (($config['oauth']['allow_registration'] ?? false) || ($config['passkey']['allow_registration'] ?? false)))
+            ->thenInvalid('Set "oauth.allow_registration" and "passkey.allow_registration" to false when "registration.enabled" is false.');
+        $root->validate()
             ->ifTrue(static fn (array $config): bool => isset($config['success_route']) && self::hasInvalidSharedStorage($config))
             ->thenInvalid('Configure "memcached_service" or both "cache_pool" and "lock_factory".');
 
@@ -131,6 +135,9 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
             ->defaultValue(AccountLinkSigner::DEFAULT_RESTORE_LIFETIME);
 
         $registration = $children->arrayNode('registration')->children();
+        $registration->booleanNode('enabled')
+            ->info('Enable self-registration.')
+            ->defaultTrue();
         $registration->integerNode('limit')->min(1)->defaultValue(self::REGISTRATION_LIMIT['limit']);
         $registration->integerNode('interval')->info('Fixed window duration in seconds.')->min(1)->defaultValue(self::REGISTRATION_LIMIT['interval']);
 
@@ -375,9 +382,10 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
     {
         $passkeys = self::passkeysEnabled($config);
         $linking = $config['passkey']['allow_linking'] ?? false;
-        $registration = $config['passkey']['allow_registration'] ?? false;
+        $passkeyRegistration = $config['passkey']['allow_registration'] ?? false;
+        $registrationEnabled = $config['registration']['enabled'] ?? true;
         $services->set(AuthRouteLoader::class)
-            ->args([isset($config['oauth']), $config['account_deletion'], $linking, $registration])
+            ->args([isset($config['oauth']), $config['account_deletion'], $linking, $passkeyRegistration, $registrationEnabled])
             ->tag('routing.route_loader');
         $services->set(AccountService::class)->autowire()
             ->arg('$repository', service($config['user_repository']));
@@ -408,6 +416,7 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
                 '$successRoute' => $config['success_route'],
                 '$pageMetadata' => service('page_metadata')->nullOnInvalid(),
                 '$passkeyLogin' => $passkeys,
+                '$registrationEnabled' => $registrationEnabled,
             ]);
 
         if ($config['account_deletion']) {
@@ -431,7 +440,9 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
             ->args([service($cachePool)]);
 
         $this->registerRecovery($services, $config, $lockFactory);
-        $this->registerRegistration($services, $config, $lockFactory);
+        if ($registrationEnabled) {
+            $this->registerRegistration($services, $config, $lockFactory);
+        }
         if ($passkeys) {
             $this->registerPasskeys($services, $config, $lockFactory);
         }

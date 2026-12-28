@@ -26,6 +26,7 @@ final class LoginController extends AbstractController
         private readonly ?PageMetadata $pageMetadata = null,
         private readonly OAuthProviders $oauthProviders = new OAuthProviders(),
         private readonly bool $passkeyLogin = false,
+        private readonly bool $registrationEnabled = true,
     ) {
     }
 
@@ -47,6 +48,7 @@ final class LoginController extends AbstractController
             'remembered' => $this->security->isGranted('IS_AUTHENTICATED_REMEMBERED'),
             'oauth_providers' => $this->oauthProviders->names(),
             'passkey_login' => $this->passkeyLogin,
+            'registration_enabled' => $this->registrationEnabled,
         ]);
     }
 
