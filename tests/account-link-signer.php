@@ -120,6 +120,13 @@ expectException(InvalidSignatureException::class, fn () => $signer->activation($
 expectException(InvalidSignatureException::class, fn () => $signer->verifyActivation($confirmedUser, $activation->token), 'Activation token accepted after confirmation.');
 $signer->verifyRestore($confirmedUser, $restore->token);
 
+$passwordless = clone $confirmedUser;
+$passwordless->password = null;
+$firstPassword = $signer->restore($passwordless);
+$signer->verifyRestore($passwordless, $firstPassword->token);
+$passwordless->setPassword('first-password-hash');
+expectException(InvalidSignatureException::class, fn () => $signer->verifyRestore($passwordless, $firstPassword->token), 'Restore token accepted after setting the first password.');
+
 $resetUser = clone $user;
 $resetUser->password = 'updated-password-hash';
 expectException(InvalidSignatureException::class, fn () => $signer->verifyRestore($resetUser, $restore->token), 'Restore token accepted after resetting the password.');

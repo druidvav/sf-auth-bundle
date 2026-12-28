@@ -1,0 +1,15 @@
+page_oauth_link:
+  message_success: "Your account in %service% was connected successfully."
+  message_removed: Social network account was unlinked successfully.
+  error: Failed to connect with %service%.
+  error_no_token: "Error #001."
+  error_connection: "Error #002."
+  error_empty_info: "Error #003."
+  error_reg_without_email: "Social network hadn't supplied us with your email address, so we cannot register your account. Please, use email and password to sign up."
+  error_empty_id: "Error #005."
+  error_no_user: "Error #006."
+  error_another_user: "Your account in %service% is already connected with another user of our website."
+  error_invalid_link: "Sign in to the account again and restart linking from your profile."
+  error_invalid_state: "The request has expired or is invalid. Please start again."
+  error_start: "Please try again in a moment."
+  error_email_not_verified: "Sign in with your existing method, then connect the provider from your profile."

@@ -10,15 +10,24 @@
         "php": "^8.4",
         "druidvav/email-bundle": "^3.2",
         "psr/log": "^1.0 || ^2.0 || ^3.0",
+        "symfony/cache": "^7.4 || ^8.0",
         "symfony/console": "^7.4 || ^8.0",
         "symfony/dependency-injection": "^7.4 || ^8.0",
         "symfony/http-kernel": "^7.4 || ^8.0",
+        "symfony/lock": "^7.4 || ^8.0",
         "symfony/property-access": "^7.4 || ^8.0",
         "symfony/security-core": "^7.4 || ^8.0",
         "symfony/security-http": "^7.4 || ^8.0",
         "symfony/twig-bundle": "^7.4 || ^8.0"
     },
     "suggest": {
-        "doctrine/orm": "Required for the Doctrine-backed UserProvider."
+        "doctrine/doctrine-bundle": "Required for the Doctrine-backed OAuth account storage.",
+        "doctrine/orm": "Required for the Doctrine-backed UserProvider and OAuth account storage.",
+        "druidvav/simple-oauth-bundle": "Required for the bundled OAuth controller.",
+        "egulias/email-validator": "Required for strict email validation during OAuth registration.",
+        "ext-memcached": "Required by the OAuth memcached_service configuration.",
+        "symfony/expression-language": "Required for the bundled OAuth controller authorization expressions.",
+        "symfony/security-csrf": "Required for the bundled OAuth account link and unlink forms.",
+        "symfony/validator": "Required for the Doctrine-backed OAuth account storage."
     }
 }

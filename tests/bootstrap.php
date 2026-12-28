@@ -24,7 +24,7 @@ class TestUser implements AuthUserInterface
     public ?int $id = 15;
     public string $email = 'account@example.com';
     public bool $emailConfirmed = false;
-    public string $password = 'stored-password-hash';
+    public ?string $password = 'stored-password-hash';
     public bool $loginAllowed = true;
 
     public function getId(): ?int
@@ -42,7 +42,7 @@ class TestUser implements AuthUserInterface
         return 'en';
     }
 
-    public function getPassword(): string
+    public function getPassword(): ?string
     {
         return $this->password;
     }
