@@ -16,23 +16,25 @@ class AccountForm extends AbstractType
 {
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
-        $builder
-            ->add('email', EmailType::class, [
+        if ($options['email_enabled']) {
+            $builder->add('email', EmailType::class, [
                 'priority' => 40,
                 'mapped' => false,
                 'label' => 'fields.email',
                 'empty_data' => '',
                 'constraints' => [new Assert\NotBlank(), new Email(mode: Email::VALIDATION_MODE_STRICT)],
                 'attr' => ['class' => 'form-floating mb-3', 'placeholder' => 'fields.email'],
-            ])
-            ->add('fullName', TextType::class, [
-                'priority' => 30,
-                'label' => 'fields.full_name',
-                'empty_data' => '',
-                'attr' => ['class' => 'form-floating mb-3', 'placeholder' => 'fields.full_name'],
             ]);
+        }
 
-        if ($options['has_password']) {
+        $builder->add('fullName', TextType::class, [
+            'priority' => 30,
+            'label' => 'fields.full_name',
+            'empty_data' => '',
+            'attr' => ['class' => 'form-floating mb-3', 'placeholder' => 'fields.full_name'],
+        ]);
+
+        if ($options['email_enabled'] && $options['has_password']) {
             $builder->add('checkPassword', PasswordType::class, [
                 'priority' => 10,
                 'mapped' => false,
@@ -52,7 +54,8 @@ class AccountForm extends AbstractType
 
     public function configureOptions(OptionsResolver $resolver): void
     {
-        $resolver->setDefaults(['has_password' => true, 'translation_domain' => 'auth']);
+        $resolver->setDefaults(['has_password' => true, 'email_enabled' => true, 'translation_domain' => 'auth']);
         $resolver->setAllowedTypes('has_password', 'bool');
+        $resolver->setAllowedTypes('email_enabled', 'bool');
     }
 }

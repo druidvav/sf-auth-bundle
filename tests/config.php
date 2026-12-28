@@ -14,6 +14,7 @@ use Druidvav\AuthBundle\Controller\RegistrationController;
 use Druidvav\AuthBundle\Deletion\AccountDeletion;
 use Druidvav\AuthBundle\DvAuthBundle;
 use Druidvav\AuthBundle\Email\AccountEmailFactory;
+use Druidvav\AuthBundle\Email\AccountLinkSigner;
 use Druidvav\AuthBundle\Email\AuthMailer;
 use Druidvav\AuthBundle\Email\EmailContext;
 use Druidvav\AuthBundle\Form\AccountForm;
@@ -41,6 +42,7 @@ use Druidvav\AuthBundle\Security\PasskeyAuthenticator;
 use Druidvav\AuthBundle\Security\ProgrammaticLogin;
 use Druidvav\AuthBundle\Security\UserChecker;
 use Druidvav\AuthBundle\Security\UserProvider;
+use Druidvav\DvEmailBundle\DvEmailBundle;
 use Symfony\Bundle\FrameworkBundle\DependencyInjection\FrameworkExtension;
 use Symfony\Bundle\SecurityBundle\DependencyInjection\SecurityExtension;
 use Symfony\Bundle\SecurityBundle\DependencyInjection\Security\Factory\CustomAuthenticatorFactory;
@@ -60,11 +62,12 @@ use Symfony\Component\Security\Http\Session\SessionAuthenticationStrategyInterfa
 
 require __DIR__ . '/bootstrap.php';
 
-function loadConfig(array $config = []): ContainerBuilder
+function loadConfig(array $config = [], bool $emailBundleRegistered = true): ContainerBuilder
 {
     $container = new ContainerBuilder();
     $container->setParameter('kernel.environment', 'test');
     $container->setParameter('kernel.build_dir', sys_get_temp_dir());
+    $container->setParameter('kernel.bundles', $emailBundleRegistered ? ['DvEmailBundle' => DvEmailBundle::class] : []);
     (new DvAuthBundle())->getContainerExtension()->load([$config], $container);
 
     return $container;
@@ -98,7 +101,7 @@ function loadSecurityConfig(array $authConfig, array ...$securityConfigs): array
     return (new Processor())->processConfiguration($securityExtension->getConfiguration($configs, $container), $configs);
 }
 
-$default = loadConfig();
+$default = loadConfig(emailBundleRegistered: false);
 check(!$default->hasDefinition(UserProvider::class), 'User provider was registered without user configuration.');
 check(!$default->hasDefinition(ProgrammaticLogin::class), 'Programmatic login was registered without a firewall.');
 check(!$default->hasDefinition(DeleteDueAccountsCommand::class), 'Cleanup command was registered while account deletion is disabled.');
@@ -106,9 +109,12 @@ check($default->getParameter('dv_auth.account_deletion') === false, 'Account del
 $deletion = $default->getDefinition(AccountDeletion::class);
 check($deletion->getArgument(0) === false, 'Disabled account deletion service received the wrong flag.');
 check($deletion->getArgument(1) === null, 'Disabled account deletion service received a repository.');
-checkReference($deletion->getArgument(2), AuthMailer::class);
+check($deletion->getArgument(2) === null, 'Disabled email still wired a deletion mailer.');
 check(!$default->hasDefinition(EmailContext::class), 'Email context was registered without email configuration.');
-check($default->getDefinition(AccountEmailFactory::class)->getArgument('$emailContext') === null, 'Email factory received a context without email configuration.');
+check(!$default->hasDefinition(AccountEmailFactory::class), 'Email factory was registered without DvEmailBundle.');
+check(!$default->hasDefinition(AuthMailer::class), 'Mailer was registered without DvEmailBundle.');
+check(!$default->hasDefinition(AccountLinkSigner::class), 'Account link signer was registered without DvEmailBundle.');
+check(loadConfig()->getDefinition(AccountEmailFactory::class)->getArgument('$emailContext') === null, 'Email factory received a context without email configuration.');
 
 check(!$default->hasDefinition(OAuthStateStore::class), 'OAuth state was registered without OAuth configuration.');
 check(!$default->hasDefinition(OAuthBrowserState::class), 'OAuth browser state was registered without OAuth configuration.');
@@ -156,9 +162,50 @@ $webConfig = $providerConfig + [
     'email' => $emailConfig,
 ];
 $recovery = loadConfig($webConfig);
+$webWithoutEmail = array_diff_key($webConfig, ['email' => true]);
+expectException(InvalidConfigurationException::class, fn () => loadConfig($webConfig, emailBundleRegistered: false), 'Email configuration was accepted without DvEmailBundle.');
+$mailLess = loadConfig($webWithoutEmail + ['account_deletion' => true], emailBundleRegistered: false);
+foreach ([
+    EmailContext::class,
+    AccountEmailFactory::class,
+    AuthMailer::class,
+    AccountLinkSigner::class,
+    AccountRecovery::class,
+    RecoveryController::class,
+    RecoveryLimiter::class,
+    SignedAccountLinkResponseListener::class,
+    RegistrationService::class,
+    RegistrationController::class,
+    RegistrationForm::class,
+    'dv_auth.recovery.cache',
+    'dv_auth.recovery.reset_ip',
+    'dv_auth.recovery.reset_email',
+    'dv_auth.recovery.resend',
+    'dv_auth.registration.limiter',
+    'dv_auth.limiter_storage',
+] as $id) {
+    check(!$mailLess->hasDefinition($id), 'Authentication without DvEmailBundle registered a mail service: ' . $id);
+}
+foreach ([AccountController::class, AccountDeletionController::class, LoginController::class, ProgrammaticLogin::class] as $id) {
+    check($mailLess->hasDefinition($id), 'Authentication without DvEmailBundle omitted an account service: ' . $id);
+}
+check($mailLess->getDefinition(AuthRouteLoader::class)->getArguments() === [false, true, false, false, false, false], 'Auth route loader ignored the absence of DvEmailBundle.');
+check($mailLess->getDefinition(AccountService::class)->getArgument('$mailer') === null, 'Authentication without DvEmailBundle wired the account mailer.');
+check($mailLess->getDefinition(AccountService::class)->getArgument('$signer') === null, 'Authentication without DvEmailBundle wired the account link signer.');
+check($mailLess->getDefinition(AccountDeletion::class)->getArgument(2) === null, 'Authentication without DvEmailBundle wired the deletion mailer.');
+check($mailLess->getDefinition(AccountController::class)->getArgument('$emailEnabled') === false, 'Authentication without DvEmailBundle exposed email controls.');
+check($mailLess->getDefinition(LoginController::class)->getArgument('$emailEnabled') === false, 'Authentication without DvEmailBundle exposed recovery on login.');
+check($mailLess->getDefinition(LoginController::class)->getArgument('$registrationEnabled') === false, 'Authentication without DvEmailBundle exposed self-registration on login.');
+$mailLessRoutes = loadAuthRoutes(oauth: true, accountDeletion: true, passkeyLinking: true, emailEnabled: false);
+foreach (['user-password-reset', 'user-password-set', 'user-confirm', 'user-confirm-resend', 'user-account-confirm-email', 'user-register', 'user-register-result', 'dv_auth_passkey_registration'] as $name) {
+    check($mailLessRoutes->get($name) === null, 'Authentication without DvEmailBundle exposed a mail route: ' . $name);
+}
+foreach (['user-login', 'user-account', 'user-remove', 'user-oauth-connect', 'dv_auth_passkey_login_options', 'dv_auth_passkey_link_options'] as $name) {
+    check($mailLessRoutes->get($name) !== null, 'Authentication without DvEmailBundle omitted an account route: ' . $name);
+}
 $routeLoader = $recovery->getDefinition(AuthRouteLoader::class);
 check($routeLoader->hasTag('routing.route_loader'), 'Auth route loader is not available to Symfony service routing.');
-check($routeLoader->getArguments() === [false, false, false, false, true], 'Auth route loader received incorrect defaults for password login.');
+check($routeLoader->getArguments() === [false, false, false, false, true, true], 'Auth route loader received incorrect defaults for password login.');
 check(!$recovery->hasDefinition(AccountDeletionController::class), 'Account deletion controller was registered while disabled.');
 check(!$recovery->hasDefinition(OAuthController::class), 'OAuth controller was registered without OAuth configuration.');
 check(!$default->hasDefinition(AccountController::class), 'The account controller requires web configuration.');
@@ -238,6 +285,7 @@ checkReference($registrationLimiter->getArgument(2), 'dv_auth.lock_factory');
 $csrfContainer = new ContainerBuilder();
 $csrfContainer->setParameter('kernel.environment', 'test');
 $csrfContainer->setParameter('kernel.build_dir', sys_get_temp_dir());
+$csrfContainer->setParameter('kernel.bundles', ['DvEmailBundle' => DvEmailBundle::class]);
 $csrfContainer->registerExtension(new FrameworkExtension());
 $extension = (new DvAuthBundle())->getContainerExtension();
 $csrfContainer->registerExtension($extension);
@@ -337,7 +385,7 @@ foreach ([RegistrationController::class, RegistrationService::class, Registratio
 foreach ([LoginController::class, OAuthController::class, RecoveryController::class, AccountController::class] as $id) {
     check($withoutRegistration->hasDefinition($id), 'Disabled registration hid an existing account service: ' . $id);
 }
-check($withoutRegistration->getDefinition(AuthRouteLoader::class)->getArguments() === [true, false, false, false, false], 'Auth route loader ignored disabled registration.');
+check($withoutRegistration->getDefinition(AuthRouteLoader::class)->getArguments() === [true, false, false, false, false, true], 'Auth route loader ignored disabled registration.');
 check($withoutRegistration->getDefinition(LoginController::class)->getArgument('$registrationEnabled') === false, 'Login controller ignored disabled registration.');
 check($withoutRegistration->getDefinition(OAuthLogin::class)->getArgument('$allowRegistration') === false, 'OAuth login can register when registration is disabled.');
 check($withoutRegistration->getDefinition(UserOAuthService::class)->getArgument('$allowRegistration') === false, 'OAuth account storage can register when registration is disabled.');
@@ -349,7 +397,7 @@ $controllerContainer = loadConfig($webConfig + [
     'account_route' => 'profile',
     'oauth' => $controllerConfig + ['continuation' => 'app.oauth_continuation'],
 ]);
-check($controllerContainer->getDefinition(AuthRouteLoader::class)->getArguments() === [true, false, false, false, true], 'Auth route loader did not receive the enabled OAuth setting.');
+check($controllerContainer->getDefinition(AuthRouteLoader::class)->getArguments() === [true, false, false, false, true, true], 'Auth route loader did not receive the enabled OAuth setting.');
 checkReference($controllerContainer->getDefinition(OAuthProviders::class)->getArgument('$locator'), 'dv.oauth.service_locator');
 check($controllerContainer->getDefinition(RecoveryController::class)->getArgument('$accountRoute') === 'profile', 'Recovery account route was ignored.');
 $pool = $controllerContainer->getDefinition('dv_auth.oauth.state_cache');
@@ -419,7 +467,7 @@ check($deletion->getArgument(0) === true, 'Enabled account deletion service rece
 checkReference($deletion->getArgument(1), 'app.user_repository');
 
 $deletionWeb = loadConfig($webConfig + ['account_deletion' => true, 'account_route' => 'profile']);
-check($deletionWeb->getDefinition(AuthRouteLoader::class)->getArguments() === [false, true, false, false, true], 'Auth route loader did not receive the enabled deletion setting.');
+check($deletionWeb->getDefinition(AuthRouteLoader::class)->getArguments() === [false, true, false, false, true, true], 'Auth route loader did not receive the enabled deletion setting.');
 $deletionController = $deletionWeb->getDefinition(AccountDeletionController::class);
 check($deletionController->isAutowired() && $deletionController->hasTag('controller.service_arguments') && $deletionController->hasTag('container.service_subscriber'), 'Account deletion controller service tags are incomplete.');
 check($deletionController->getArgument('$accountRoute') === 'profile', 'Account deletion did not receive the configured account route.');
@@ -473,8 +521,23 @@ expectException(InvalidConfigurationException::class, fn () => loadConfig($webCo
 expectException(InvalidConfigurationException::class, fn () => loadConfig($providerConfig + ['passkey' => $passkeyConfig + ['allow_linking' => true]]), 'Passkeys were enabled without web authentication.');
 expectException(InvalidConfigurationException::class, fn () => loadConfig($webConfig + ['passkey' => $passkeyConfig + ['origins' => []]]), 'An explicitly empty origin list was accepted.');
 
+$mailLessPasskeys = loadConfig($webWithoutEmail + [
+    'passkey' => $passkeyConfig + ['allow_registration' => true],
+    'oauth' => $controllerConfig + ['allow_registration' => true],
+], emailBundleRegistered: false);
+check($mailLessPasskeys->getDefinition(LoginController::class)->getArgument('$passkeyLogin') === true, 'Passkey login was disabled without DvEmailBundle.');
+check(!$mailLessPasskeys->hasDefinition(RegistrationController::class), 'Passkey registration was enabled without DvEmailBundle.');
+check($mailLessPasskeys->getDefinition(PasskeyConfiguration::class)->getArgument(1) === 'example.com', 'Passkey display name did not fall back to the RP ID.');
+check($mailLessPasskeys->getDefinition(PasskeyService::class)->getArgument('$mailer') === null, 'Passkeys received a mailer without DvEmailBundle.');
+check($mailLessPasskeys->getDefinition(UserOAuthService::class)->getArgument('$authMailer') === null, 'OAuth links received a mailer without DvEmailBundle.');
+check($mailLessPasskeys->getDefinition(UserOAuthService::class)->getArgument('$allowRegistration') === false, 'OAuth links accepted new users without DvEmailBundle.');
+check($mailLessPasskeys->getDefinition(OAuthLogin::class)->getArgument('$allowRegistration') === false, 'OAuth login accepted new users without DvEmailBundle.');
+checkReference($mailLessPasskeys->getDefinition('dv_auth.limiter_storage')->getArgument(0), 'dv_auth.limiter_cache');
+$explicitName = loadConfig($webConfig + ['passkey' => $passkeyConfig + ['allow_linking' => true, 'rp_name' => ' Auth ']]);
+check($explicitName->getDefinition(PasskeyConfiguration::class)->getArgument(1) === 'Auth', 'Explicit passkey display name was ignored.');
+
 $linking = loadConfig($passkeyLinking);
-check($linking->getDefinition(AuthRouteLoader::class)->getArguments() === [false, false, true, false, true], 'Passkey linking implicitly enabled registration.');
+check($linking->getDefinition(AuthRouteLoader::class)->getArguments() === [false, false, true, false, true, true], 'Passkey linking implicitly enabled registration.');
 check($linking->getDefinition(PasskeyConfiguration::class)->getArguments() === ['example.com', 'Example', ['https://example.com']], 'Passkeys did not receive default RP configuration.');
 check($linking->getDefinition(RegistrationController::class)->getArgument('$passkeys') === null, 'Disabled passkey registration received the passkey service.');
 checkReference($linking->getDefinition(PasskeyChallengeStore::class)->getArgument(0), 'dv_auth.passkey.challenge_cache');
@@ -485,11 +548,11 @@ checkReference($linking->getDefinition(PasskeyAuthenticator::class)->getArgument
 checkReference($linking->getDefinition(ProgrammaticLogin::class)->getArgument('$sessionAuthenticationStrategy'), SessionAuthenticationStrategyInterface::class);
 
 $linkingWithoutRegistration = loadConfig($passkeyLinking + $disabledRegistration);
-check($linkingWithoutRegistration->getDefinition(AuthRouteLoader::class)->getArguments() === [false, false, true, false, false], 'Disabled registration hid passkey linking routes.');
+check($linkingWithoutRegistration->getDefinition(AuthRouteLoader::class)->getArguments() === [false, false, true, false, false, true], 'Disabled registration hid passkey linking routes.');
 check($linkingWithoutRegistration->getDefinition(LoginController::class)->getArgument('$passkeyLogin') === true, 'Disabled registration hid passkey login.');
 
 $registrationOnly = loadConfig($passkeyRegistration);
-check($registrationOnly->getDefinition(AuthRouteLoader::class)->getArguments() === [false, false, false, true, true], 'Passkey registration implicitly enabled linking.');
+check($registrationOnly->getDefinition(AuthRouteLoader::class)->getArguments() === [false, false, false, true, true, true], 'Passkey registration implicitly enabled linking.');
 check($registrationOnly->getDefinition(AccountController::class)->getArgument('$allowPasskeyLinking') === false, 'Registration-only profiles can link passkeys.');
 checkReference($registrationOnly->getDefinition(AccountController::class)->getArgument('$passkeys'), PasskeyService::class);
 checkReference($registrationOnly->getDefinition(RegistrationController::class)->getArgument('$passkeys'), PasskeyService::class);
@@ -503,5 +566,15 @@ check(!isset($firewalls['other']['custom_authenticators']), 'Passkeys were regis
 check($firewalls['main']['custom_authenticators'] === ['app.authenticator', PasskeyAuthenticator::class], 'Passkeys did not retain other custom authenticators.');
 check($firewalls['main']['entry_point'] === 'form_login', 'Passkeys displaced the login form as the entry point.');
 expectException(InvalidConfigurationException::class, fn () => loadSecurityConfig($passkeyLinking, $securityConfig, ['firewalls' => ['main' => ['stateless' => true]]]), 'Passkeys were enabled on a stateless firewall.');
+
+$noMailCsrfContainer = new ContainerBuilder();
+$noMailCsrfContainer->setParameter('kernel.environment', 'test');
+$noMailCsrfContainer->setParameter('kernel.build_dir', sys_get_temp_dir());
+$noMailCsrfContainer->setParameter('kernel.bundles', []);
+$noMailCsrfContainer->registerExtension(new FrameworkExtension());
+$noMailCsrfContainer->registerExtension($extension);
+$noMailCsrfContainer->loadFromExtension('dv_auth', $webWithoutEmail);
+$extension->prepend($noMailCsrfContainer);
+check($noMailCsrfContainer->getExtensionConfig('framework') === [], 'Authentication without DvEmailBundle prepended mail CSRF configuration.');
 
 echo "Auth configuration checks passed.\n";

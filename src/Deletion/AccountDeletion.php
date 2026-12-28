@@ -15,7 +15,7 @@ final readonly class AccountDeletion
     public function __construct(
         private bool $enabled,
         private ?AccountDeletionRepositoryInterface $repository,
-        private AuthMailer $mailer,
+        private ?AuthMailer $mailer,
     ) {}
 
     public function isEnabled(): bool
@@ -31,7 +31,7 @@ final readonly class AccountDeletion
         }
 
         $this->saveDeletion($repository, $user, new DateTime('+1 week'));
-        $this->mailer->accountDeletionScheduled($user)->send();
+        $this->mailer?->accountDeletionScheduled($user)->send();
     }
 
     public function cancel(DeletableUserInterface $user): void

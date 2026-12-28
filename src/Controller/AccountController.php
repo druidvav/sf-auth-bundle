@@ -40,6 +40,7 @@ final class AccountController extends AbstractController
         private readonly ?UserOAuthRepository $oauthRepository = null,
         private readonly ?PasskeyService $passkeys = null,
         private readonly bool $allowPasskeyLinking = false,
+        private readonly bool $emailEnabled = true,
     ) {
     }
 
@@ -54,8 +55,13 @@ final class AccountController extends AbstractController
 
         $hasPassword = $user->getPassword() !== null;
         $fullyAuthenticated = $this->isGranted('IS_AUTHENTICATED_FULLY');
-        $accountForm = $this->createForm(AccountForm::class, $user, ['has_password' => $hasPassword]);
-        $accountForm->get('email')->setData($user->getEmail());
+        $accountForm = $this->createForm(AccountForm::class, $user, [
+            'has_password' => $hasPassword,
+            'email_enabled' => $this->emailEnabled,
+        ]);
+        if ($this->emailEnabled) {
+            $accountForm->get('email')->setData($user->getEmail());
+        }
         $passwordForm = $this->createForm(PasswordChangeForm::class);
 
         if ($request->isMethod('POST')) {
@@ -68,8 +74,8 @@ final class AccountController extends AbstractController
 
         $accountForm->handleRequest($request);
         if ($accountForm->isSubmitted() && $accountForm->isValid()) {
-            $email = $accountForm->get('email')->getData();
-            $currentPassword = $hasPassword ? $accountForm->get('checkPassword')->getData() ?? '' : '';
+            $email = $this->emailEnabled ? $accountForm->get('email')->getData() : $user->getEmail();
+            $currentPassword = $this->emailEnabled && $hasPassword ? $accountForm->get('checkPassword')->getData() ?? '' : '';
 
             try {
                 $emailRequested = $this->accountService->update($user, $email, $currentPassword, $fullyAuthenticated);
@@ -82,16 +88,17 @@ final class AccountController extends AbstractController
 
                 return $this->redirectToRoute($this->accountRoute);
             } catch (EmailAlreadyUsedException) {
-                $accountForm->get('email')->addError(new FormError(
+                $emailField = $accountForm->has('email') ? $accountForm->get('email') : $accountForm;
+                $emailField->addError(new FormError(
                     $this->translator->trans('page_register.error_email_already_registered', [], 'auth'),
                 ));
             } catch (BadCredentialsException) {
-                $passwordField = $hasPassword ? $accountForm->get('checkPassword') : $accountForm;
+                $passwordField = $accountForm->has('checkPassword') ? $accountForm->get('checkPassword') : $accountForm;
                 $passwordField->addError(new FormError(
                     $this->translator->trans('page_account.error_current_password', [], 'auth'),
                 ));
             } catch (AccessDeniedException) {
-                $message = $user->isLoginAllowed() && !$hasPassword && !$fullyAuthenticated
+                $message = $this->emailEnabled && $user->isLoginAllowed() && !$hasPassword && !$fullyAuthenticated
                     ? 'page_account.sign_in_to_change_email'
                     : 'page_account.error_blocked';
                 $accountForm->addError(new FormError(
@@ -137,6 +144,7 @@ final class AccountController extends AbstractController
         return $this->render('@DvAuth/account/account.html.twig', [
             'account_form' => $accountForm,
             'password_form' => $hasPassword ? $passwordForm : null,
+            'email_enabled' => $this->emailEnabled,
             'account_deletion' => $this->accountDeletion->isEnabled() && $user instanceof DeletableUserInterface,
             'account_route' => $this->accountRoute,
             'oauth_providers' => $providers,
@@ -156,6 +164,10 @@ final class AccountController extends AbstractController
     #[Route(path: '/account/confirm-email/{id}/{token}', name: 'user-account-confirm-email', requirements: ['id' => '\\d+'], defaults: ['_dv_auth_signed_link' => true], methods: ['GET', 'POST'])]
     public function confirmEmail(Request $request, string $id, string $token): Response
     {
+        if (!$this->emailEnabled) {
+            throw $this->createNotFoundException();
+        }
+
         $email = $request->query->all()['email'] ?? null;
         $userId = filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         $canConfirm = false;

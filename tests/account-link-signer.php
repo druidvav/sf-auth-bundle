@@ -6,6 +6,7 @@ use Druidvav\AuthBundle\DvAuthBundle;
 use Druidvav\AuthBundle\Email\AccountLinkSigner;
 use Druidvav\AuthBundle\Email\PendingEmailChange;
 use Druidvav\AuthBundle\Email\SignedAccountLink;
+use Druidvav\DvEmailBundle\DvEmailBundle;
 use InvalidArgumentException;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -24,6 +25,7 @@ $user = new TestUser();
 function linkLifetimes(array $config): array
 {
     $container = new ContainerBuilder();
+    $container->setParameter('kernel.bundles', ['DvEmailBundle' => DvEmailBundle::class]);
     $container->setParameter('kernel.environment', 'test');
     $container->setParameter('kernel.build_dir', sys_get_temp_dir());
     $extension = (new DvAuthBundle())->getContainerExtension();

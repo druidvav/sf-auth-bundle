@@ -204,6 +204,23 @@ $html = $withoutRegistrationController->login($login)->getContent();
 check(!str_contains($html, '/hy/user/register'), 'Disabled signup was linked on the login page.');
 check(str_contains($html, '/hy/user/password-reset'), 'Disabled signup hid account recovery on the login page.');
 check(str_contains($html, 'data-passkey-start'), 'Disabled signup hid passkey login.');
+
+$withoutEmailRoutes = loadAuthRoutes(oauth: true, passkeyLinking: true, emailEnabled: false);
+$withoutEmailRoutes->addPrefix('/{_locale}/user');
+$templateRouter = new UrlGenerator($withoutEmailRoutes, $context);
+$withoutEmailController = new LoginController(
+    $target, $authenticationUtils, $security, $translator, 'home',
+    passkeyLogin: true,
+    emailEnabled: false,
+);
+$withoutEmailController->setContainer($container);
+$html = $withoutEmailController->login($login)->getContent();
+check(!str_contains($html, '/hy/user/register') && !str_contains($html, '/hy/user/password-reset'),
+    'Login showed signup or password reset with mail disabled.',
+);
+check(str_contains($html, 'name="_password"') && str_contains($html, 'data-passkey-start'),
+    'Login lost password or passkey authentication with mail disabled.',
+);
 $templateRouter = $router;
 
 $authorization->remembered = true;

@@ -246,4 +246,30 @@ $flushes = $entityManager->flushes;
 expectException(EmailChangeDeliveryException::class, fn () => $account->update($user, 'failed@example.com', '', true), 'Mail failure was reported as success.');
 check($entityManager->flushes === $flushes + 1 && $user->getEmail() === $targetEmail, 'Delivery failure rolled back the profile or changed login.');
 
+$withoutEmail = new AccountService(
+    $repository, $entityManager, null, null, $passwordHasher, $dispatcher,
+    new NullLogger(), $translator, Validation::createValidator(),
+);
+$flushes = $entityManager->flushes;
+$lockCount = $repository->locks;
+expectException(
+    AccessDeniedException::class,
+    fn () => $withoutEmail->update($user, $nextEmail, '', true),
+    'The account service accepted an email change with mail disabled.',
+);
+$pendingLink = $signer->emailChange($user, $nextEmail);
+check(!$withoutEmail->canConfirmEmail($id, $nextEmail, $pendingLink->token)
+    && !$withoutEmail->confirmEmail($id, $nextEmail, $pendingLink->token),
+    'A pending email change could be confirmed with mail disabled.',
+);
+check($entityManager->flushes === $flushes && $repository->locks === $lockCount
+    && $user->getEmail() === $targetEmail, 'A disabled email change attempted to write the account.');
+
+check(!$withoutEmail->update($user, $targetEmail, '', false), 'A profile update requested mail with mail disabled.');
+check($entityManager->flushes === $flushes + 1 && end($events)[0] === AccountUpdatedEvent::class, 'The profile update did not persist with mail disabled.');
+
+$user->password = 'stored-password-hash';
+$withoutEmail->changePassword($user, 'current-password', 'new-password');
+check($user->getPassword() === 'new-password-hash' && end($events)[0] === AccountPasswordChangedEvent::class, 'Password changes did not work with mail disabled.');
+
 echo "Account changes, email confirmation and password checks passed.\n";

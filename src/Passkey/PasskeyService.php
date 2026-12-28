@@ -35,7 +35,7 @@ final readonly class PasskeyService
         private PasskeyChallengeStore $challenges,
         private UserPasskeyRepository $repository,
         private EventDispatcherInterface $dispatcher,
-        private AuthMailer $mailer,
+        private ?AuthMailer $mailer,
         private TranslatorInterface $translator,
         private LoggerInterface $logger,
         private ?UserOAuthRepository $oauth = null,
@@ -265,7 +265,7 @@ final readonly class PasskeyService
     private function notify(AuthUserInterface $user, bool $added): void
     {
         try {
-            $this->mailer->passkeyChanged($user, $added, $this->translator->getLocale())->send();
+            $this->mailer?->passkeyChanged($user, $added, $this->translator->getLocale())->send();
         } catch (Exception $exception) {
             $this->logger->error('Failed to send the passkey change email.', ['exception' => $exception]);
         }

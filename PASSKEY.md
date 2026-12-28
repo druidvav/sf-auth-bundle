@@ -1,12 +1,13 @@
 # Ключи доступа (WebAuthn)
 
-Укажите домен без схемы, порта и пути. Бандл использует `email.project_name` как отображаемое название сервиса.
+Укажите домен без схемы, порта и пути. Для отображаемого названия сервиса задайте `passkey.rp_name`. По умолчанию используется `email.project_name`, а при отсутствии почты — `passkey.rp_id`. Без почты доступны привязка ключей и вход для существующих пользователей.
 
 ```yaml
 dv_auth:
     passkey:
         entity_class: App\Entity\UserPasskey
         rp_id: example.com
+        rp_name: Example
         allow_linking: true
         allow_registration: false
 ```
@@ -59,7 +60,7 @@ class UserPasskey extends AbstractUserPasskey
 }
 ```
 
-Репозиторий пользователя должен реализовывать `AccountRecoveryRepositoryInterface`. Модель ключа и пользователь используют один менеджер Doctrine. Для аудита бандл отправляет `PasskeyAddedEvent` и `PasskeyRemovedEvent` внутри транзакции. После привязки или удаления ключа в профиле пользователь получает уведомление.
+Репозиторий пользователя должен реализовывать `AccountRecoveryRepositoryInterface`. Модель ключа и пользователь используют один менеджер Doctrine. Для аудита бандл отправляет `PasskeyAddedEvent` и `PasskeyRemovedEvent` внутри транзакции. Если подключена почта, после привязки или удаления ключа пользователь получает уведомление.
 
 ## Требования к аккаунту
 

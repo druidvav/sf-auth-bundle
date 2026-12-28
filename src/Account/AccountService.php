@@ -32,8 +32,8 @@ final readonly class AccountService
     public function __construct(
         private AccountRecoveryRepositoryInterface $repository,
         private EntityManagerInterface $entityManager,
-        private AccountLinkSigner $signer,
-        private AuthMailer $mailer,
+        private ?AccountLinkSigner $signer,
+        private ?AuthMailer $mailer,
         private UserPasswordHasherInterface $passwordHasher,
         private EventDispatcherInterface $dispatcher,
         private LoggerInterface $logger,
@@ -48,9 +48,13 @@ final readonly class AccountService
         bool $fullyAuthenticated,
     ): bool {
         $id = $user->getId() ?? throw new AccessDeniedException();
-        $email = mb_strtolower(trim($email), 'UTF-8');
-        if ($email === '' || count($this->validator->validate($email, new Email(mode: Email::VALIDATION_MODE_STRICT))) > 0) {
-            throw new InvalidArgumentException('A valid email address is required.');
+        if ($this->mailer !== null) {
+            $email = mb_strtolower(trim($email), 'UTF-8');
+            if ($email === '' || count($this->validator->validate($email, new Email(mode: Email::VALIDATION_MODE_STRICT))) > 0) {
+                throw new InvalidArgumentException('A valid email address is required.');
+            }
+        } elseif ($email !== $user->getEmail()) {
+            throw new AccessDeniedException();
         }
 
         // A rejected request must not flush the profile fields already mapped by the form.
@@ -63,7 +67,7 @@ final readonly class AccountService
                     }
 
                     $message = null;
-                    if ($email !== mb_strtolower($user->getEmail(), 'UTF-8')) {
+                    if ($this->mailer !== null && $email !== mb_strtolower($user->getEmail(), 'UTF-8')) {
                         if ($user->getPassword() !== null) {
                             $this->requireCurrentPassword($user, $currentPassword);
                         } elseif (!$fullyAuthenticated) {
@@ -134,7 +138,7 @@ final readonly class AccountService
         }
 
         try {
-            $this->mailer->passwordReset($user, $this->translator->getLocale())->send();
+            $this->mailer?->passwordReset($user, $this->translator->getLocale())->send();
         } catch (Exception $exception) {
             $this->logger->critical('Failed to send the password change notice.', ['exception' => $exception]);
         }
@@ -142,6 +146,10 @@ final readonly class AccountService
 
     public function canConfirmEmail(int $id, string $email, string $token): bool
     {
+        if ($this->mailer === null) {
+            return false;
+        }
+
         $user = $this->repository->findById($id);
 
         return $user instanceof RegistrationUserInterface && $this->isValidEmailChange($user, $email, $token);
@@ -149,6 +157,10 @@ final readonly class AccountService
 
     public function confirmEmail(int $id, string $email, string $token): bool
     {
+        if ($this->mailer === null) {
+            return false;
+        }
+
         $user = $this->repository->findById($id);
         if (!$user instanceof RegistrationUserInterface || !$this->isValidEmailChange($user, $email, $token)) {
             return false;
@@ -213,7 +225,7 @@ final readonly class AccountService
 
     private function isValidEmailChange(RegistrationUserInterface $user, string $email, string $token): bool
     {
-        if (!$user->isLoginAllowed() || $email === $user->getEmail()) {
+        if ($this->signer === null || !$user->isLoginAllowed() || $email === $user->getEmail()) {
             return false;
         }
 

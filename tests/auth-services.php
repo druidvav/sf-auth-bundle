@@ -14,6 +14,7 @@ use Druidvav\AuthBundle\Security\PasswordGenerator;
 use Druidvav\AuthBundle\Security\ProgrammaticLogin;
 use Druidvav\AuthBundle\Security\UserChecker;
 use Druidvav\AuthBundle\Security\UserProvider;
+use Druidvav\DvEmailBundle\DvEmailBundle;
 use Druidvav\DvEmailBundle\Message\Message;
 use LogicException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -28,6 +29,7 @@ use Symfony\Component\Security\Core\User\InMemoryUser;
 require __DIR__ . '/bootstrap.php';
 
 $container = new ContainerBuilder();
+$container->setParameter('kernel.bundles', ['DvEmailBundle' => DvEmailBundle::class]);
 $container->setParameter('kernel.environment', 'test');
 $container->setParameter('kernel.build_dir', sys_get_temp_dir());
 (new DvAuthBundle())->getContainerExtension()->load([], $container);

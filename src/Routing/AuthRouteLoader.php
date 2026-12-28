@@ -20,14 +20,17 @@ final readonly class AuthRouteLoader
         private bool $passkeyLinking = false,
         private bool $passkeyRegistration = false,
         private bool $registrationEnabled = true,
+        private bool $emailEnabled = true,
     ) {
     }
 
     public function __invoke(Loader $loader): RouteCollection
     {
         $routes = $loader->import(LoginController::class, 'attribute');
-        $routes->addCollection($loader->import(RecoveryController::class, 'attribute'));
-        if ($this->registrationEnabled) {
+        if ($this->emailEnabled) {
+            $routes->addCollection($loader->import(RecoveryController::class, 'attribute'));
+        }
+        if ($this->emailEnabled && $this->registrationEnabled) {
             $registration = $loader->import(RegistrationController::class, 'attribute');
             if (!$this->passkeyRegistration) {
                 $registration->remove([
@@ -38,7 +41,11 @@ final readonly class AuthRouteLoader
             }
             $routes->addCollection($registration);
         }
-        $routes->addCollection($loader->import(AccountController::class, 'attribute'));
+        $account = $loader->import(AccountController::class, 'attribute');
+        if (!$this->emailEnabled) {
+            $account->remove('user-account-confirm-email');
+        }
+        $routes->addCollection($account);
         if ($this->oauth) {
             $routes->addCollection($loader->import(OAuthController::class, 'attribute'));
         }

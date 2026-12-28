@@ -168,11 +168,14 @@ $validator = Validation::createValidator();
 $logger = new NullLogger();
 $service = new UserOAuthService($repository, $validator, $mailer, $dispatcher, $logger, allowRegistration: true);
 $disabled = new UserOAuthService($repository, $validator, $mailer, $dispatcher, $logger);
+$withoutMailer = new UserOAuthService($repository, $validator, null, $dispatcher, $logger, allowRegistration: true);
 
 $identity = new OAuthIdentity('google', 'external-id', 'OAuth User', 'OAuth@Example.com', true);
 $tokens = ['access_token' => 'example-access', 'refresh_token' => 'example-refresh', 'expires_in' => 3600];
 $register = static fn (UserOAuthService $storage, string $email = 'OAuth@Example.com') => $storage->registerUser($email, 'hy', $identity, 'google', $tokens);
 expectException(OAuthAccountException::class, fn () => $register($disabled), 'Registration was enabled by default.');
+expectException(OAuthAccountException::class, fn () => $register($withoutMailer), 'Registration was allowed without a mailer.');
+check($repository->user === null && $repository->link === null && $registered === [], 'Registration without a mailer caused side effects.');
 expectException(OAuthEmailMissingException::class, fn () => $register($service, 'invalid-email'), 'Invalid email was accepted.');
 $repository->failRegistration = true;
 expectException(OAuthAccountException::class, fn () => $register($service), 'Persistence failure was not converted to an OAuth error.');
@@ -188,6 +191,7 @@ check($message->sent === 1 && $message->getTo() === $user->getEmail() && $messag
 check(($message->getVars()['password'] ?? '') === '', 'Activation email received a password.');
 $signer->verifyActivation($user, $message->getValue('token')->token);
 check($service->findUserByEmail('OAUTH@EXAMPLE.COM') === $user && $service->findLinkedUser($identity) === $user, 'The registered account could not be found.');
+check($withoutMailer->findUserByEmail('OAUTH@EXAMPLE.COM') === $user && $withoutMailer->findLinkedUser($identity) === $user, 'An existing OAuth account could not be found without a mailer.');
 expectException(OAuthAccountException::class, fn () => $register($service), 'An existing email was registered again.');
 
 $appleIdentity = new OAuthIdentity('apple', 'another-id', null, 'oauth@example.com', true);

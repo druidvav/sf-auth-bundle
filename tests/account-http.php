@@ -35,6 +35,7 @@ use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
 use Symfony\Component\HttpKernel\Event\ResponseEvent;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\Routing\Exception\MethodNotAllowedException;
 use Symfony\Component\Routing\Generator\UrlGenerator;
@@ -238,6 +239,47 @@ check(!str_contains($html, 'checkPassword') && !str_contains($html, '/user/passw
 $user->emailConfirmed = true;
 $html = $controller->account($profile)->getContent();
 check(str_contains($html, '/hy/user/password-reset') && !str_contains($html, '/user/confirm/resend'), 'A passwordless confirmed user could not request a first password.');
+
+$withoutEmailRoutes = loadAuthRoutes(emailEnabled: false);
+$withoutEmailRoutes->addPrefix('/{_locale}/user');
+$generator = new UrlGenerator($withoutEmailRoutes, $context);
+$withoutEmail = new AccountController($service, $translator, new OAuthProviders(), $deletion, 'home', emailEnabled: false);
+$withoutEmail->setContainer($container);
+
+$user->emailConfirmed = false;
+$user->password = 'stored-password-hash';
+$html = $withoutEmail->account($profile)->getContent();
+check(str_contains($html, 'name="account_form[fullName]"')
+    && str_contains($html, 'name="password_change_form[newPassword][first]"'),
+    'Profile and password forms were not available with mail disabled.',
+);
+check(!str_contains($html, 'name="account_form[email]"')
+    && !str_contains($html, 'name="account_form[checkPassword]"')
+    && !str_contains($html, '/user/confirm/resend'),
+    'The profile showed email change or confirmation controls with mail disabled.',
+);
+
+$form = $forms->create(AccountForm::class, $user, ['email_enabled' => false, 'csrf_token_id' => 'profile']);
+$form->handleRequest(Request::create($profilePath, 'POST', [
+    $form->getName() => [
+        'email' => 'forged@example.com',
+        'fullName' => 'Updated name',
+        '_token' => $csrf->getToken('profile')->getValue(),
+    ],
+]));
+check($form->isSubmitted() && !$form->isValid() && $user->getEmail() === 'account@example.com',
+    'The profile accepted an injected email form field with mail disabled.',
+);
+
+$user->password = null;
+$authorization->fullyAuthenticated = false;
+$html = $withoutEmail->account($profile)->getContent();
+check(!str_contains($html, '/user/password-reset') && !str_contains($html, '/user/login?_target_path='),
+    'The passwordless profile offered a mail flow with mail disabled.',
+);
+expectException(NotFoundHttpException::class, fn () => $withoutEmail->confirmEmail($confirm, '15', 'test-token'), 'Email confirmation was available with mail disabled.');
+$user->emailConfirmed = true;
+$authorization->fullyAuthenticated = true;
 
 $oauthRoutes = loadAuthRoutes(oauth: true);
 $oauthRoutes->addPrefix('/{_locale}/user');

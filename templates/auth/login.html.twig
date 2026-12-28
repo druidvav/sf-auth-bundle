@@ -102,12 +102,14 @@
                     </div>
                 </form>
             {% endif %}
-            <div class="links">
-                {% if registration_enabled and not remembered %}
-                    <a href="{{ path('user-register') }}">{{ 'action.register'|trans([ ], 'auth') }}</a>
-                {% endif %}
-                <a href="{{ path('user-password-reset') }}">{{ 'action.reset_password'|trans([ ], 'auth') }}</a>
-            </div>
+            {% if email_enabled %}
+                <div class="links">
+                    {% if registration_enabled and not remembered %}
+                        <a href="{{ path('user-register') }}">{{ 'action.register'|trans([ ], 'auth') }}</a>
+                    {% endif %}
+                    <a href="{{ path('user-password-reset') }}">{{ 'action.reset_password'|trans([ ], 'auth') }}</a>
+                </div>
+            {% endif %}
         </div>
     </div>
 {% endblock %}

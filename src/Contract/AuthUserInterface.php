@@ -2,11 +2,10 @@
 
 namespace Druidvav\AuthBundle\Contract;
 
-use Druidvav\DvEmailBundle\UserInterface as EmailUserInterface;
 use Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface;
 use Symfony\Component\Security\Core\User\UserInterface;
 
-interface AuthUserInterface extends UserInterface, PasswordAuthenticatedUserInterface, EmailUserInterface
+interface AuthUserInterface extends UserInterface, PasswordAuthenticatedUserInterface, AuthEmailUserInterface
 {
     public function getId(): ?int;
 

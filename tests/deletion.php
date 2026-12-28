@@ -252,4 +252,12 @@ check($response->getTargetUrl() === '/en/user/profile' && $user->getAwaitsDeleti
 check($session->getFlashBag()->get('success') === [$translator->trans('page_remove.message_canceled', [], 'auth')], 'Cancellation did not flash its translated success message.');
 $requests->pop();
 
+$repository->saved = [];
+$deletionWithoutMail = new AccountDeletion(true, $repository, null);
+$deletionWithoutMail->schedule($user);
+$scheduled = $user->getAwaitsDeletionAt();
+check($scheduled !== null && $repository->saved === [$scheduled], 'Scheduling without a mailer did not save the deletion.');
+$deletionWithoutMail->cancel($user);
+check($user->getAwaitsDeletionAt() === null && $repository->saved === [$scheduled, null], 'Cancellation without a mailer did not clear the deletion.');
+
 echo "Account deletion service, routes, access and CSRF checks passed.\n";

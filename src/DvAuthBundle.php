@@ -42,6 +42,7 @@ use Druidvav\AuthBundle\Security\PasswordGenerator;
 use Druidvav\AuthBundle\Security\ProgrammaticLogin;
 use Druidvav\AuthBundle\Security\UserChecker;
 use Druidvav\AuthBundle\Security\UserProvider;
+use Druidvav\DvEmailBundle\DvEmailBundle;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\Config\Definition\Processor;
@@ -87,7 +88,7 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
         $root->validate()
             ->ifTrue(static function (array $config): bool {
                 if (isset($config['success_route'])) {
-                    return !isset($config['user_repository'], $config['firewall'], $config['email']);
+                    return !isset($config['user_repository'], $config['firewall']);
                 }
 
                 return isset($config['oauth']) || isset($config['recovery']) || isset($config['registration'])
@@ -95,7 +96,7 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
                     || isset($config['cache_pool']) || isset($config['lock_factory'])
                     || self::passkeysEnabled($config);
             })
-            ->thenInvalid('Configure "user_class", "user_repository", "firewall", "success_route" and "email" for web authentication.');
+            ->thenInvalid('Configure "user_class", "user_repository", "firewall", "success_route" for web authentication.');
         $root->validate()
             ->ifTrue(static fn (array $config): bool => !($config['registration']['enabled'] ?? true)
                 && (($config['oauth']['allow_registration'] ?? false) || ($config['passkey']['allow_registration'] ?? false)))
@@ -185,6 +186,11 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
             ->beforeNormalization()->ifString()->then(trim(...))->end()
             ->cannotBeEmpty()
             ->defaultNull();
+        $passkeyChildren->stringNode('rp_name')
+            ->info('WebAuthn relying-party display name. Defaults to email.project_name or rp_id.')
+            ->beforeNormalization()->ifString()->then(trim(...))->end()
+            ->cannotBeEmpty()
+            ->defaultNull();
         $passkeyChildren->arrayNode('origins')
             ->info('Allowed WebAuthn origins. Defaults to https:// followed by rp_id.')
             ->defaultNull()
@@ -225,7 +231,7 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
             }
         }
 
-        if (!$container->hasExtension('framework')) {
+        if (!self::emailBundleRegistered($container) || !$container->hasExtension('framework')) {
             return;
         }
 
@@ -321,31 +327,23 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
 
     public function loadExtension(array $config, ContainerConfigurator $configurator, ContainerBuilder $container): void
     {
-        $services = $configurator->services();
-        $emailContext = null;
-        if (isset($config['email'])) {
-            $services->set(EmailContext::class)->args([
-                $config['email']['project_name'],
-                $config['email']['project_domain'],
-                $config['email']['support_email'],
-            ]);
-            $emailContext = service(EmailContext::class);
+        $emailEnabled = self::emailBundleRegistered($container);
+        if (!$emailEnabled && isset($config['email'])) {
+            throw new InvalidConfigurationException('Register DvEmailBundle before configuring "dv_auth.email".');
+        }
+        if ($emailEnabled && isset($config['success_route']) && !isset($config['email'])) {
+            throw new InvalidConfigurationException('Configure "dv_auth.email" for web authentication with DvEmailBundle.');
         }
 
-        $services->set(AccountEmailFactory::class)->autowire()->autoconfigure()
-            ->arg('$emailContext', $emailContext);
-        $services->set(AuthMailer::class)->autowire()->autoconfigure();
+        $services = $configurator->services();
+        if ($emailEnabled) {
+            $this->registerEmail($services, $config);
+        }
         $services->set(PasswordGenerator::class);
         $services->set(UserChecker::class);
-        $services->set(AccountLinkSigner::class)->args([
-            service('property_accessor'),
-            '%kernel.secret%',
-            $config['activation_lifetime'],
-            $config['restore_lifetime'],
-        ]);
 
         if (isset($config['success_route'])) {
-            $this->registerWebAuth($services, $config);
+            $this->registerWebAuth($services, $config, $emailEnabled);
         }
 
         if ($config['user_class'] !== null) {
@@ -369,7 +367,7 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
         $services->set(AccountDeletion::class)->args([
             $config['account_deletion'],
             $config['account_deletion'] ? service($config['user_repository']) : null,
-            service(AuthMailer::class),
+            $emailEnabled ? service(AuthMailer::class) : null,
         ]);
 
         if ($config['account_deletion']) {
@@ -377,17 +375,49 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
         }
     }
 
-    private function registerWebAuth(ServicesConfigurator $services, array $config): void
+    private static function emailBundleRegistered(ContainerBuilder $container): bool
+    {
+        return $container->hasParameter('kernel.bundles')
+            && in_array(DvEmailBundle::class, $container->getParameter('kernel.bundles'), true);
+    }
+
+    private function registerEmail(ServicesConfigurator $services, array $config): void
+    {
+        $emailContext = null;
+        if (isset($config['email'])) {
+            $services->set(EmailContext::class)->args([
+                $config['email']['project_name'],
+                $config['email']['project_domain'],
+                $config['email']['support_email'],
+            ]);
+            $emailContext = service(EmailContext::class);
+        }
+
+        $services->set(AccountEmailFactory::class)->autowire()->autoconfigure()
+            ->arg('$emailContext', $emailContext);
+        $services->set(AuthMailer::class)->autowire()->autoconfigure();
+        $services->set(AccountLinkSigner::class)->args([
+            service('property_accessor'),
+            '%kernel.secret%',
+            $config['activation_lifetime'],
+            $config['restore_lifetime'],
+        ]);
+    }
+
+    private function registerWebAuth(ServicesConfigurator $services, array $config, bool $emailEnabled): void
     {
         $passkeys = self::passkeysEnabled($config);
         $linking = $config['passkey']['allow_linking'] ?? false;
         $passkeyRegistration = $config['passkey']['allow_registration'] ?? false;
-        $registrationEnabled = $config['registration']['enabled'] ?? true;
+        $registrationEnabled = $emailEnabled && ($config['registration']['enabled'] ?? true);
         $services->set(AuthRouteLoader::class)
-            ->args([isset($config['oauth']), $config['account_deletion'], $linking, $passkeyRegistration, $registrationEnabled])
+            ->args([isset($config['oauth']), $config['account_deletion'], $linking, $passkeyRegistration, $registrationEnabled, $emailEnabled])
             ->tag('routing.route_loader');
-        $services->set(AccountService::class)->autowire()
-            ->arg('$repository', service($config['user_repository']));
+        $services->set(AccountService::class)->autowire()->args([
+            '$repository' => service($config['user_repository']),
+            '$signer' => $emailEnabled ? service(AccountLinkSigner::class) : null,
+            '$mailer' => $emailEnabled ? service(AuthMailer::class) : null,
+        ]);
         $services->set(AccountForm::class)->autowire()->tag('form.type');
         $services->set(PasswordChangeForm::class)->autowire()->tag('form.type');
         $services->set(AccountController::class)->autowire()
@@ -400,6 +430,7 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
                 '$oauthRepository' => isset($config['oauth']) ? service(UserOAuthRepository::class) : null,
                 '$passkeys' => $passkeys ? service(PasskeyService::class) : null,
                 '$allowPasskeyLinking' => $linking,
+                '$emailEnabled' => $emailEnabled,
             ]);
         $services->set(LoginTarget::class)->args([
             '$firewallName' => $config['firewall'],
@@ -416,6 +447,7 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
                 '$pageMetadata' => service('page_metadata')->nullOnInvalid(),
                 '$passkeyLogin' => $passkeys,
                 '$registrationEnabled' => $registrationEnabled,
+                '$emailEnabled' => $emailEnabled,
             ]);
 
         if ($config['account_deletion']) {
@@ -423,6 +455,10 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
                 ->tag('controller.service_arguments')
                 ->tag('container.service_subscriber')
                 ->arg('$accountRoute', $config['account_route'] ?? 'user-account');
+        }
+
+        if (!$emailEnabled && !$passkeys && !isset($config['oauth'])) {
+            return;
         }
 
         $lockFactory = $config['lock_factory'];
@@ -434,19 +470,23 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
                 ->args([service('dv_auth.lock_store')]);
         }
 
-        $cachePool = $this->registerCachePool($services, $config, 'dv_auth.recovery.cache');
-        $services->set('dv_auth.limiter_storage', CacheStorage::class)
-            ->args([service($cachePool)]);
+        if ($emailEnabled || $passkeys) {
+            $cachePool = $this->registerCachePool($services, $config, $emailEnabled ? 'dv_auth.recovery.cache' : 'dv_auth.limiter_cache');
+            $services->set('dv_auth.limiter_storage', CacheStorage::class)
+                ->args([service($cachePool)]);
+        }
 
-        $this->registerRecovery($services, $config, $lockFactory);
+        if ($emailEnabled) {
+            $this->registerRecovery($services, $config, $lockFactory);
+        }
         if ($registrationEnabled) {
             $this->registerRegistration($services, $config, $lockFactory);
         }
         if ($passkeys) {
-            $this->registerPasskeys($services, $config, $lockFactory);
+            $this->registerPasskeys($services, $config, $lockFactory, $emailEnabled);
         }
         if (isset($config['oauth'])) {
-            $this->registerOAuth($services, $config, $lockFactory);
+            $this->registerOAuth($services, $config, $lockFactory, $emailEnabled);
         }
     }
 
@@ -515,13 +555,13 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
             ]);
     }
 
-    private function registerPasskeys(ServicesConfigurator $services, array $config, string $lockFactory): void
+    private function registerPasskeys(ServicesConfigurator $services, array $config, string $lockFactory, bool $emailEnabled): void
     {
         $passkey = $config['passkey'];
         $cachePool = $this->registerCachePool($services, $config, 'dv_auth.passkey.challenge_cache');
         $services->set(PasskeyConfiguration::class)->args([
             $passkey['rp_id'],
-            $config['email']['project_name'],
+            $passkey['rp_name'] ?? $config['email']['project_name'] ?? $passkey['rp_id'],
             $passkey['origins'] ?? ['https://' . $passkey['rp_id']],
         ]);
         $services->set(PasskeyChallengeStore::class)->args([
@@ -535,8 +575,10 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
             $passkey['entity_class'],
             service($config['user_repository']),
         ]);
-        $services->set(PasskeyService::class)->autowire()
-            ->arg('$oauth', isset($config['oauth']) ? service(UserOAuthRepository::class) : null);
+        $services->set(PasskeyService::class)->autowire()->args([
+            '$mailer' => $emailEnabled ? service(AuthMailer::class) : null,
+            '$oauth' => isset($config['oauth']) ? service(UserOAuthRepository::class) : null,
+        ]);
 
         $services->set('dv_auth.passkey.login_limiter', RateLimiterFactory::class)->args([
             [
@@ -565,9 +607,10 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
         return ($config['passkey']['allow_linking'] ?? false) || ($config['passkey']['allow_registration'] ?? false);
     }
 
-    private function registerOAuth(ServicesConfigurator $services, array $config, string $lockFactory): void
+    private function registerOAuth(ServicesConfigurator $services, array $config, string $lockFactory, bool $emailEnabled): void
     {
         $oauth = $config['oauth'];
+        $allowRegistration = $emailEnabled && $oauth['allow_registration'];
         $cachePool = $this->registerCachePool($services, $config, 'dv_auth.oauth.state_cache', OAuthStateStore::TTL);
 
         $services->set(OAuthStateStore::class)->args([
@@ -587,11 +630,13 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
             $oauth['entity_class'],
             service(OAuthProviders::class),
         ]);
-        $services->set(UserOAuthService::class)->autowire()
-            ->arg('$allowRegistration', $oauth['allow_registration']);
+        $services->set(UserOAuthService::class)->autowire()->args([
+            '$authMailer' => $emailEnabled ? service(AuthMailer::class) : null,
+            '$allowRegistration' => $allowRegistration,
+        ]);
         $services->set(OAuthLogin::class)->autowire()->args([
             '$accountStorage' => service(UserOAuthService::class),
-            '$allowRegistration' => $oauth['allow_registration'],
+            '$allowRegistration' => $allowRegistration,
         ]);
         $services->set(OAuthController::class)->autowire()
             ->tag('controller.service_arguments')
@@ -638,8 +683,10 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
 
     public function process(ContainerBuilder $container): void
     {
-        // Local email templates take precedence over the bundled defaults.
-        $container->getDefinition('twig.loader.native_filesystem')
-            ->addMethodCall('addPath', [$this->getPath() . '/templates']);
+        if (self::emailBundleRegistered($container)) {
+            // Local email templates take precedence over the bundled defaults.
+            $container->getDefinition('twig.loader.native_filesystem')
+                ->addMethodCall('addPath', [$this->getPath() . '/templates']);
+        }
     }
 }

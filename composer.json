@@ -10,7 +10,6 @@
         "php": "^8.4",
         "doctrine/doctrine-bundle": "^3.0",
         "doctrine/orm": "^3.0",
-        "druidvav/email-bundle": "^3.2",
         "egulias/email-validator": "^3.2 || ^4.0",
         "psr/log": "^1.0 || ^2.0 || ^3.0",
         "symfony/cache": "^7.4 || ^8.0",
@@ -32,6 +31,7 @@
         "web-auth/webauthn-lib": "^5.4.2"
     },
     "suggest": {
+        "druidvav/email-bundle": "Install ^3.2 and register DvEmailBundle for account emails, recovery and self-registration.",
         "druidvav/page-metadata-bundle": "Used for login and recovery page titles when installed and registered.",
         "druidvav/simple-oauth-bundle": "Required for the bundled OAuth controller.",
         "ext-memcached": "Required by the web authentication memcached_service configuration."

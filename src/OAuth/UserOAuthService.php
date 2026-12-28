@@ -28,7 +28,7 @@ final class UserOAuthService implements OAuthAccountStorageInterface
     public function __construct(
         private readonly UserOAuthRepository $repository,
         private readonly ValidatorInterface $validator,
-        private readonly AuthMailer $authMailer,
+        private readonly ?AuthMailer $authMailer,
         private readonly EventDispatcherInterface $eventDispatcher,
         private readonly LoggerInterface $logger,
         private readonly bool $allowRegistration = false,
@@ -56,7 +56,7 @@ final class UserOAuthService implements OAuthAccountStorageInterface
         string $service,
         array $tokens,
     ): OAuthUserInterface {
-        if (!$this->allowRegistration) {
+        if (!$this->allowRegistration || $this->authMailer === null) {
             throw new OAuthAccountException();
         }
         if (trim($email) === '' || count($this->validator->validate($email, new Email(mode: Email::VALIDATION_MODE_STRICT))) > 0) {
