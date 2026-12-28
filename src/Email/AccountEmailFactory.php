@@ -24,6 +24,11 @@ final class AccountEmailFactory
         return $this->createAccountMessage($user, 'user-registration', $vars);
     }
 
+    public function welcome(AuthUserInterface $user): Message
+    {
+        return $this->createAccountMessage($user, 'user-welcome');
+    }
+
     public function restore(AuthUserInterface $user, SignedAccountLink $token): Message
     {
         return $this->createAccountMessage($user, 'user-restore', ['token' => $token]);

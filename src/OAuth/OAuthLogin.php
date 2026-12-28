@@ -25,7 +25,7 @@ final class OAuthLogin
                 $this->readIdentity($userInformation),
                 $this->accountStorage->findLinkedUser(...),
                 $this->accountStorage->findUserByEmail(...),
-                $this->saveLink($service, $userInformation, hydrateUserName: true),
+                $this->saveLink($service, $userInformation, isLogin: true),
                 $this->allowRegistration
                     ? fn (string $email, OAuthIdentity $identity): AuthUserInterface => $this->accountStorage->registerUser(
                         $email,
@@ -48,7 +48,7 @@ final class OAuthLogin
                 $user,
                 $this->readIdentity($userInformation),
                 $this->accountStorage->findLinkedUser(...),
-                $this->saveLink($service, $userInformation, hydrateUserName: false),
+                $this->saveLink($service, $userInformation, isLogin: false),
             );
         } catch (LockException $exception) {
             throw new OAuthAccountException(previous: $exception);
@@ -65,12 +65,25 @@ final class OAuthLogin
         $id = $userInformation->getUsername();
         $name = $userInformation->getRealName();
         $email = $userInformation->getEmail();
+        $email = is_string($email) ? mb_strtolower(trim($email), 'UTF-8') : '';
         $data = $userInformation->getData();
         $data = is_array($data) ? $data : [];
+
+        // Match the verified claim to the address supplied by the response.
+        $claimedEmail = $data['email'] ?? null;
+        $emailMatchesClaim = $email !== ''
+            && is_string($claimedEmail)
+            && $email === mb_strtolower(trim($claimedEmail), 'UTF-8');
 
         $emailVerified = match ($resourceOwner) {
             'google' => ($data['verified_email'] ?? null) === true,
             'apple' => in_array($data['email_verified'] ?? null, [true, 'true'], true),
+            default => false,
+        };
+        $hostedDomain = $data['hd'] ?? null;
+        $emailAuthoritative = match ($resourceOwner) {
+            'google' => str_ends_with($email, '@gmail.com') || (is_string($hostedDomain) && trim($hostedDomain) !== ''),
+            'apple' => true,
             default => false,
         };
 
@@ -78,21 +91,22 @@ final class OAuthLogin
             $resourceOwner,
             is_string($id) || is_int($id) ? (string) $id : '',
             is_string($name) ? $name : null,
-            is_string($email) && trim($email) !== '' ? $email : null,
-            $emailVerified,
+            $email !== '' ? $email : null,
+            $emailMatchesClaim && $emailVerified,
+            $emailMatchesClaim && $emailVerified && $emailAuthoritative,
         );
     }
 
     /** @return \Closure(AuthUserInterface, OAuthIdentity): void */
-    private function saveLink(string $service, UserResponseInterface $userInformation, bool $hydrateUserName): \Closure
+    private function saveLink(string $service, UserResponseInterface $userInformation, bool $isLogin): \Closure
     {
-        return function (AuthUserInterface $user, OAuthIdentity $identity) use ($service, $userInformation, $hydrateUserName): void {
+        return function (AuthUserInterface $user, OAuthIdentity $identity) use ($service, $userInformation, $isLogin): void {
             $this->accountStorage->saveLink(
                 $user,
                 $identity,
                 $service,
                 $this->readTokens($userInformation),
-                $hydrateUserName,
+                $isLogin,
             );
         };
     }

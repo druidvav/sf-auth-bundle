@@ -20,6 +20,13 @@ final readonly class AuthMailer
             ->setLocale($locale ?? $user->getLocale());
     }
 
+    public function welcome(AuthUserInterface $user, ?string $locale = null): Message
+    {
+        return $this->factory
+            ->welcome($user)
+            ->setLocale($locale ?? $user->getLocale());
+    }
+
     public function registrationPreview(AuthUserInterface $user, ?string $locale = null): Message
     {
         return $this->factory

@@ -82,7 +82,14 @@ expectException(
     'An unverified provider email matched a confirmed account.',
 );
 
-$verified = new OAuthIdentity('provider', 'pending', null, $account->email, true);
+$nonAuthoritative = new OAuthIdentity('google', 'pending', null, $account->email, true);
+expectException(
+    OAuthEmailNotVerifiedException::class,
+    fn () => $resolver->resolve($nonAuthoritative, $findLinked, $findByEmail, $save, $register),
+    'A non-authoritative provider email matched a confirmed local account.',
+);
+
+$verified = new OAuthIdentity('provider', 'pending', null, $account->email, true, emailAuthoritative: true);
 $account->emailConfirmed = false;
 expectException(
     OAuthEmailNotVerifiedException::class,

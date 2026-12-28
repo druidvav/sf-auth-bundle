@@ -32,6 +32,7 @@ interface OAuthAccountStorageInterface
 
     /**
      * @param array{access_token: mixed, refresh_token: mixed, expires_in: mixed} $tokens
+     * @param bool $isLogin True during sign-in, false during explicit linking.
      * @throws OAuthLinkedToAnotherUserException
      */
     public function saveLink(
@@ -39,7 +40,7 @@ interface OAuthAccountStorageInterface
         OAuthIdentity $identity,
         string $service,
         array $tokens,
-        bool $hydrateUserName,
+        bool $isLogin,
     ): void;
 
     /** Return false when no matching link can be removed from this account. */

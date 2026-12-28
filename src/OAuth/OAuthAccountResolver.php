@@ -48,7 +48,7 @@ final class OAuthAccountResolver
                 }
 
                 $account = $findByEmail($email);
-                if ($account !== null && !$account->isEmailConfirmed()) {
+                if ($account !== null && (!$account->isEmailConfirmed() || !$identity->matchesAuthoritativeEmail($account->getEmail()))) {
                     throw new OAuthEmailNotVerifiedException();
                 }
 

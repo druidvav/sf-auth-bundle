@@ -8,8 +8,11 @@ use Doctrine\ORM\Query;
 use Doctrine\Persistence\ManagerRegistry;
 use Druidvav\AuthBundle\Contract\OAuthUserInterface;
 use Druidvav\AuthBundle\Entity\AbstractUserOAuth;
+use Druidvav\AuthBundle\Exception\OAuthAccountException;
+use Druidvav\AuthBundle\OAuth\OAuthIdentity;
 use Druidvav\AuthBundle\OAuth\OAuthProviders;
 use LogicException;
+use Throwable;
 
 class UserOAuthRepository
 {
@@ -86,6 +89,38 @@ class UserOAuthRepository
         $em = $this->getEntityManager();
         $em->persist($link);
         $em->flush();
+    }
+
+    public function saveLinkAndConfirmEmail(AbstractUserOAuth $link, OAuthIdentity $identity): void
+    {
+        $em = $this->getEntityManager();
+        $user = $link->getUser();
+        $wasConfirmed = $user->isEmailConfirmed();
+
+        try {
+            $em->wrapInTransaction(function () use ($em, $link, $user, $identity): void {
+                // Check the current address without refreshing the managed user.
+                $state = $em->createQueryBuilder()
+                    ->select('account.email, account.active')
+                    ->from($this->userClass, 'account')
+                    ->where('account.id = :id')
+                    ->setParameter('id', $user->getId())
+                    ->getQuery()
+                    ->setLockMode(LockMode::PESSIMISTIC_WRITE)
+                    ->getOneOrNullResult(Query::HYDRATE_ARRAY);
+                if ($state === null || !$state['active']) {
+                    throw new OAuthAccountException();
+                }
+                if ($state['email'] === $user->getEmail() && $identity->matchesAuthoritativeEmail($state['email'])) {
+                    $user->setEmailConfirmed(true);
+                }
+
+                $em->persist($link);
+            });
+        } catch (Throwable $exception) {
+            $user->setEmailConfirmed($wasConfirmed);
+            throw $exception;
+        }
     }
 
     public function removeLink(OAuthUserInterface $user, int $id): bool

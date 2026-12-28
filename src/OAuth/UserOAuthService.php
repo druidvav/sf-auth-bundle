@@ -63,7 +63,7 @@ final class UserOAuthService implements OAuthAccountStorageInterface
             throw new OAuthEmailMissingException();
         }
 
-        $email = mb_strtolower($email);
+        $email = mb_strtolower($email, 'UTF-8');
         if ($this->findUserByEmail($email) !== null) {
             throw new OAuthAccountException();
         }
@@ -73,7 +73,7 @@ final class UserOAuthService implements OAuthAccountStorageInterface
             throw new OAuthAccountException('A newly constructed OAuth user must have no password.');
         }
         $user->setEmail($email);
-        $user->setEmailConfirmed(false);
+        $user->setEmailConfirmed($identity->matchesAuthoritativeEmail($email));
         if ($user instanceof LocaleAwareUserInterface) {
             $user->setLocale($locale);
         }
@@ -96,6 +96,16 @@ final class UserOAuthService implements OAuthAccountStorageInterface
             $this->logger->error('Failed to handle the OAuth user registration event.', ['exception' => $exception]);
         }
 
+        if ($user->isEmailConfirmed()) {
+            try {
+                $this->authMailer->welcome($user, $locale)->send();
+            } catch (Exception $exception) {
+                $this->logger->error('Failed to send the OAuth welcome email.', ['exception' => $exception]);
+            }
+
+            return $user;
+        }
+
         try {
             $this->authMailer->registration($user, locale: $locale)->send();
         } catch (UnexpectedResponseException $exception) {
@@ -113,13 +123,14 @@ final class UserOAuthService implements OAuthAccountStorageInterface
         OAuthIdentity $identity,
         string $service,
         array $tokens,
-        bool $hydrateUserName,
+        bool $isLogin,
     ): void {
         if (!$user instanceof OAuthUserInterface || $user->getId() === null) {
             throw new InvalidArgumentException('Expected a persisted OAuth user.');
         }
 
         $link = $this->findLink($identity);
+        $existingLink = $link !== null;
         if ($link === null) {
             $link = $this->repository->createLink($user);
         } elseif ($link->getUser()->getId() !== $user->getId()) {
@@ -129,8 +140,18 @@ final class UserOAuthService implements OAuthAccountStorageInterface
         }
 
         $this->populateLink($link, $identity, $service, $tokens);
-        if ($hydrateUserName && !$user->getFullName() && $identity->name !== null && $identity->name !== '') {
+        if ($isLogin && !$user->getFullName() && $identity->name !== null && $identity->name !== '') {
             $user->setFullName($identity->name);
+        }
+
+        if ($isLogin
+            && $existingLink
+            && !$user->isEmailConfirmed()
+            && $identity->matchesAuthoritativeEmail($user->getEmail())
+        ) {
+            $this->repository->saveLinkAndConfirmEmail($link, $identity);
+
+            return;
         }
 
         $this->repository->saveLink($link);

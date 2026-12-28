@@ -39,6 +39,20 @@ foreach (['/{_locale}/user', '/user'] as $prefix) {
     $config->setTemplatePath('email');
 
     foreach ([
+        'en' => 'Welcome to example.test',
+        'ru' => 'Добро пожаловать на example.test',
+        'hy' => 'Բարի գալուստ example.test',
+        'de' => 'Willkommen bei example.test',
+    ] as $locale => $expectedSubject) {
+        $message = $factory->welcome($user)->setLocale($locale);
+        $subject = $config->render($config->getSubjectTemplatePath($message), $message->getVars());
+        $html = $config->render($config->getHtmlBodyTemplatePath($message), $message->getVars());
+        check(trim($subject) === $expectedSubject, 'The welcome subject did not use the email language.');
+        check(str_contains($html, 'Example &amp; Partners'), 'The welcome email lost the project name.');
+        check(!str_contains($html, '/confirm/') && !array_key_exists('token', $message->getVars()), 'The welcome email received an activation link.');
+    }
+
+    foreach ([
         'en' => ['Confirm your email address at example.test', 'Confirm email address', '2030-02-15 14:30'],
         'ru' => ['Подтвердите адрес электронной почты на example.test', 'Подтвердить электронную почту', '15.02.2030 14:30'],
         'hy' => ['Հաստատեք ձեր էլեկտրոնային փոստի հասցեն example.test կայքում', 'Հաստատել էլեկտրոնային փոստի հասցեն', '15.02.2030 14:30'],
