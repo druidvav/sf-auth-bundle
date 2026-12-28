@@ -4,6 +4,30 @@
         return;
     }
 
+    const suggestName = fallback => {
+        const ua = navigator.userAgent;
+        const match = rules => rules.find(([pattern]) => pattern.test(ua))?.[1];
+        const browser = match([
+            [/Edg(e|A|iOS)?\//, 'Edge'],
+            [/OPR\//, 'Opera'],
+            [/SamsungBrowser\//, 'Samsung Internet'],
+            [/Firefox\/|FxiOS\//, 'Firefox'],
+            [/Chrome\/|CriOS\//, 'Chrome'],
+            [/Version\/.*Safari\//, 'Safari'],
+        ]);
+        const platform = match([
+            [/iPhone/, 'iPhone'],
+            [/iPad/, 'iPad'],
+            [/Android/, 'Android'],
+            [/Windows/, 'Windows'],
+            [/CrOS/, 'ChromeOS'],
+            [/Macintosh/, navigator.maxTouchPoints > 1 ? 'iPad' : 'macOS'],
+            [/Linux/, 'Linux'],
+        ]);
+
+        return [browser, platform].filter(Boolean).join(' · ') || fallback;
+    };
+
     const fromBase64Url = value => {
         const base64 = value.replace(/-/g, '+').replace(/_/g, '/');
         return Uint8Array.from(atob(base64), character => character.charCodeAt(0));
@@ -151,7 +175,11 @@
 
                 const result = await post(element.dataset.complete, payload);
                 if (result.ok && result.data.redirect) {
-                    window.location.assign(result.data.redirect);
+                    if (mode === 'create') {
+                        window.location.reload();
+                    } else {
+                        window.location.assign(result.data.redirect);
+                    }
                 } else if (formContainer && result.data.form) {
                     formContainer.innerHTML = result.data.form;
                 } else {
@@ -173,6 +201,10 @@
             formContainer.hidden = false;
             formContainer.addEventListener('submit', run);
         } else if (create) {
+            const name = element.elements.namedItem('name');
+            if (name.value === name.defaultValue) {
+                name.value = suggestName(name.defaultValue);
+            }
             element.hidden = false;
             element.addEventListener('submit', run);
         } else {

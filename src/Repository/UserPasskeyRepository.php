@@ -142,7 +142,7 @@ class UserPasskeyRepository
                 return null;
             }
 
-            // Use the same account lock as add, rename, remove and password changes.
+            // Use the same account lock as add, remove and password changes.
             $state = $this->accounts->lockAccountRecoveryState($identity['userId']);
             if ($state === null || !$state->loginAllowed) {
                 return null;

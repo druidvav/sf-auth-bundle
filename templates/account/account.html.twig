@@ -25,18 +25,6 @@
                         {{ form(account_form) }}
                     </div>
                 </div>
-            </div>
-            <div class="col-md-6">
-                {% block account_oauth %}
-                    {% if oauth_providers %}
-                        <div class="card mb-3">
-                            <div class="card-header">{{ 'page_account.oauth_title'|trans([], 'auth') }}</div>
-                            <div class="card-body">
-                                {% include '@DvAuth/account/_oauth.html.twig' %}
-                            </div>
-                        </div>
-                    {% endif %}
-                {% endblock %}
                 <div class="card mb-3">
                     <div class="card-header">
                         {{ (password_form is null ? 'page_account.set_password' : 'page_account.change_password_title')|trans([], 'auth') }}
@@ -51,6 +39,18 @@
                         {% endif %}
                     </div>
                 </div>
+            </div>
+            <div class="col-md-6">
+                {% block account_oauth %}
+                    {% if oauth_providers %}
+                        <div class="card mb-3">
+                            <div class="card-header">{{ 'page_account.oauth_title'|trans([], 'auth') }}</div>
+                            <div class="card-body">
+                                {% include '@DvAuth/account/_oauth.html.twig' %}
+                            </div>
+                        </div>
+                    {% endif %}
+                {% endblock %}
                 {% block account_passkeys %}
                     {% if show_passkeys %}
                         {% include '@DvAuth/account/_passkeys.html.twig' %}

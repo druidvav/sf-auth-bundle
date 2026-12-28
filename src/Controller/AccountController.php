@@ -149,7 +149,6 @@ final class AccountController extends AbstractController
             'passkeys' => $passkeys,
             'show_passkeys' => $this->allowPasskeyLinking || $passkeys !== [],
             'can_link_passkey' => $recentAuthentication && $this->allowPasskeyLinking,
-            'can_rename_passkey' => $canManagePasskeys,
             'can_remove_passkey' => $recentAuthentication && $hasPasskeyToRemove,
             'passkey_needs_recent_login' => !$recentAuthentication && ($canManagePasskeys || !$fullyAuthenticated)
                 && ($this->allowPasskeyLinking || $hasPasskeyToRemove),

@@ -28,8 +28,11 @@ use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 use Symfony\Component\RateLimiter\Storage\InMemoryStorage;
+use Symfony\Component\Routing\Exception\ResourceNotFoundException;
 use Symfony\Component\Routing\Loader\ContainerLoader;
 use Symfony\Component\Routing\Loader\PhpFileLoader;
+use Symfony\Component\Routing\Matcher\UrlMatcher;
+use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
@@ -72,7 +75,6 @@ foreach ([[false, false], [true, false], [false, true], [true, true]] as [$linki
         'dv_auth_passkey_login_complete' => $linking || $registration,
         'dv_auth_passkey_link_options' => $linking,
         'dv_auth_passkey_link_complete' => $linking,
-        'dv_auth_passkey_rename' => $linking || $registration,
         'dv_auth_passkey_remove' => $linking || $registration,
         'dv_auth_passkey_registration' => $registration,
         'dv_auth_passkey_registration_options' => $registration,
@@ -84,6 +86,9 @@ foreach ([[false, false], [true, false], [false, true], [true, true]] as [$linki
             check($definition->getMethods() === ['POST'], 'Mutating passkey route accepted a non-POST method.');
         }
     }
+    check($routes->get('dv_auth_passkey_rename') === null, 'The passkey rename route was registered.');
+    $matcher = new UrlMatcher($routes, new RequestContext(method: 'POST'));
+    expectException(ResourceNotFoundException::class, fn () => $matcher->match('/account/passkey/1/rename'), 'The passkey rename URL was reachable.');
     check($routes->get('user-register') !== null && $routes->get('user-login') !== null, 'Passkey flags hid password registration or login.');
 }
 
@@ -181,7 +186,7 @@ expectException(NotFoundHttpException::class, fn () => $signupOnlyController->li
 expectException(NotFoundHttpException::class, fn () => $signupOnlyController->linkComplete($request), 'Signup-only mode accepted link verification.');
 
 $authorization->impersonator = true;
-$request->request->set('_token', $csrf->getToken('dv_auth_passkey_rename_1')->getValue());
-expectException(AccessDeniedException::class, fn () => $linkingController->rename($request, 1), 'Impersonated authentication could rename a passkey.');
+$request->request->set('_token', $csrf->getToken('dv_auth_passkey_remove_1')->getValue());
+expectException(AccessDeniedException::class, fn () => $linkingController->remove($request, 1), 'Impersonated authentication could remove a passkey.');
 
 echo "Passkey route flags, signup form extensions and profile authorization passed.\n";

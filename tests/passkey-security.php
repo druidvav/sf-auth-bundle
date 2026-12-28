@@ -35,7 +35,6 @@ $routeFlags = [
     'dv_auth_passkey_login_options' => [false, true, true, true],
     'dv_auth_passkey_link_options' => [false, true, false, true],
     'dv_auth_passkey_link_complete' => [false, true, false, true],
-    'dv_auth_passkey_rename' => [false, true, true, true],
     'dv_auth_passkey_remove' => [false, true, true, true],
     'dv_auth_passkey_registration' => [false, false, true, true],
     'dv_auth_passkey_registration_options' => [false, false, true, true],

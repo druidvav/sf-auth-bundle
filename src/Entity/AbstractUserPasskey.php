@@ -25,7 +25,7 @@ abstract class AbstractUserPasskey
     private array $credentialSource;
 
     #[ORM\Column(type: Types::TEXT)]
-    private string $name;
+    private readonly string $name;
 
     #[ORM\Column(name: 'created_time', type: Types::DATETIME_IMMUTABLE)]
     private readonly DateTimeImmutable $createdTime;
@@ -60,11 +60,6 @@ abstract class AbstractUserPasskey
     public function getName(): string
     {
         return $this->name;
-    }
-
-    public function setName(string $name): void
-    {
-        $this->name = $name;
     }
 
     public function getCreatedTime(): DateTimeImmutable

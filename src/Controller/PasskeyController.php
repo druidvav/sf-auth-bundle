@@ -61,7 +61,7 @@ final class PasskeyController extends AbstractController
             throw $this->createNotFoundException();
         }
 
-        $user = $this->managementUser($request, recent: true);
+        $user = $this->managementUser($request);
         $this->requireCsrf($request, self::LINK_CSRF_TOKEN_ID);
 
         try {
@@ -78,7 +78,7 @@ final class PasskeyController extends AbstractController
             throw $this->createNotFoundException();
         }
 
-        $user = $this->managementUser($request, recent: true);
+        $user = $this->managementUser($request);
         $this->requireCsrf($request, self::LINK_CSRF_TOKEN_ID);
         $payload = $request->getPayload()->all();
         if (!is_array($payload['credential'] ?? null) || !is_string($payload['name'] ?? null)) {
@@ -96,31 +96,10 @@ final class PasskeyController extends AbstractController
         return $this->json(['redirect' => $this->generateUrl($this->accountRoute)]);
     }
 
-    #[Route(path: '/account/passkey/{id}/rename', name: 'dv_auth_passkey_rename', requirements: ['id' => '[1-9][0-9]*'], methods: ['POST'])]
-    public function rename(Request $request, int $id): RedirectResponse
-    {
-        $user = $this->managementUser($request);
-        $this->requireCsrf($request, 'dv_auth_passkey_rename_' . $id);
-        $name = $request->getPayload()->all()['name'] ?? null;
-        if (!is_string($name)) {
-            throw new BadRequestHttpException();
-        }
-
-        try {
-            $renamed = $this->passkeys->rename($user, $id, $name);
-        } catch (PasskeyException) {
-            $renamed = false;
-        }
-
-        $this->notify($renamed ? 'passkey.renamed' : 'passkey.error_rename', $renamed);
-
-        return $this->redirectToRoute($this->accountRoute, status: Response::HTTP_SEE_OTHER);
-    }
-
     #[Route(path: '/account/passkey/{id}/remove', name: 'dv_auth_passkey_remove', requirements: ['id' => '[1-9][0-9]*'], methods: ['POST'])]
     public function remove(Request $request, int $id): RedirectResponse
     {
-        $user = $this->managementUser($request, recent: true);
+        $user = $this->managementUser($request);
         $this->requireCsrf($request, 'dv_auth_passkey_remove_' . $id);
 
         try {
@@ -134,12 +113,12 @@ final class PasskeyController extends AbstractController
         return $this->redirectToRoute($this->accountRoute, status: Response::HTTP_SEE_OTHER);
     }
 
-    private function managementUser(Request $request, bool $recent = false): AuthUserInterface
+    private function managementUser(Request $request): AuthUserInterface
     {
         $user = $this->getUser();
         if (!$user instanceof AuthUserInterface || $user->getId() === null || !$user->isLoginAllowed()
             || !$this->isGranted('IS_AUTHENTICATED_FULLY') || $this->isGranted('IS_IMPERSONATOR')
-            || ($recent && !$this->recentAuthentication->isRecent($request))) {
+            || !$this->recentAuthentication->isRecent($request)) {
             throw $this->createAccessDeniedException();
         }
 

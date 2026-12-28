@@ -177,22 +177,6 @@ final readonly class PasskeyService
         return $user->isLoginAllowed() ? $this->repository->findByUser($user) : [];
     }
 
-    public function rename(AuthUserInterface $user, int $id, string $name): bool
-    {
-        $name = $this->normalizeName($name);
-
-        return $this->repository->withAccount($user, function (AuthUserInterface $account) use ($id, $name): bool {
-            $passkey = $this->repository->findForUser($account, $id);
-            if ($passkey === null) {
-                return false;
-            }
-
-            $passkey->setName($name);
-
-            return true;
-        }) ?? false;
-    }
-
     public function canRemoveLast(AuthUserInterface $user): bool
     {
         $password = $user->getPassword();

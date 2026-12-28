@@ -56,7 +56,7 @@ foreach (['/user', '/hy/user'] as $prefix) {
     check($matcher->match($prefix . '/switch-account')['_route'] === 'user-switch-account', 'Account switch POST could not be matched.');
 }
 
-$oauthRoutes = loadAuthRoutes(oauth: true);
+$oauthRoutes = loadAuthRoutes(oauth: true, passkeyLinking: true);
 $oauthMatcher = new UrlMatcher($oauthRoutes, new RequestContext());
 check($oauthMatcher->match('/oauth/google')['_route'] === 'user-oauth-redirect', 'OAuth redirect route could not be matched.');
 check($oauthMatcher->match('/connect/apple/complete')['_route'] === 'user-oauth-link-complete', 'Apple link completion route could not be matched.');
@@ -165,6 +165,19 @@ foreach ([[], ['google'], ['apple'], ['google', 'apple']] as $providers) {
     if (in_array('apple', $providers, true)) {
         check(str_contains($oauthHtml, '/hy/user/oauth/apple') && str_contains($oauthHtml, 'fa-apple') && str_contains($oauthHtml, 'Մուտք գործել Apple-ով'), 'Apple button did not keep its route, icon or translated label.');
     }
+    check(!str_contains($oauthHtml, 'data-passkey-start'), 'Disabled passkey button was rendered.');
+
+    $withPasskey = new LoginController(
+        $target, $authenticationUtils, $security, $translator, 'home',
+        oauthProviders: new OAuthProviders(new ServiceLocator($oauthServices)),
+        passkeyLogin: true,
+    );
+    $withPasskey->setContainer($container);
+    $document = new \DOMDocument();
+    $document->loadHTML($withPasskey->login($login)->getContent(), LIBXML_NOERROR);
+    $xpath = new \DOMXPath($document);
+    check($xpath->query('//div[@data-passkey]/a')->length === count($providers), 'Passkey and OAuth buttons must share a group.');
+    check($xpath->query('//div[@data-passkey]/button[@data-passkey-start]/i[contains(@class, "fa-key")]')->length === 1, 'Missing passkey button or key icon.');
 }
 
 $authorization->remembered = true;
