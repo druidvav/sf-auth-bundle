@@ -205,6 +205,11 @@
             if (name.value === name.defaultValue) {
                 name.value = suggestName(name.defaultValue);
             }
+            element.closest('.modal')?.addEventListener('shown.bs.modal', () => {
+                status.hidden = true;
+                name.focus();
+                name.select();
+            });
             element.hidden = false;
             element.addEventListener('submit', run);
         } else {

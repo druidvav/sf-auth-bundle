@@ -138,6 +138,9 @@ passkey:
   register: Register with a passkey
   registration_title: Register with a passkey
   add: Add a passkey
+  add_submit: Add
+  cancel: Cancel
+  close: Close
   remove: Remove passkey %name%
   name: Passkey name
   default_name: My passkey

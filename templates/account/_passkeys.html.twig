@@ -1,48 +1,81 @@
 <div class="card mb-3">
     <div class="card-header">{{ 'passkey.title'|trans([], 'auth') }}</div>
     <div class="card-body">
-        {% for passkey in passkeys %}
-            <div class="d-flex flex-wrap align-items-start gap-2 mb-3">
-                <span>{{ passkey.name }}</span>
-                {% if can_remove_passkey %}
-                    <form action="{{ path('dv_auth_passkey_remove', { id: passkey.id }) }}" method="post">
-                        <button class="btn btn-outline-danger" type="submit" name="_token"
-                                aria-label="{{ 'passkey.remove'|trans({ '%name%': passkey.name }, 'auth') }}"
-                                title="{{ 'passkey.remove'|trans({ '%name%': passkey.name }, 'auth') }}"
-                                value="{{ csrf_token('dv_auth_passkey_remove_' ~ passkey.id) }}">
-                            <i class="fa-solid fa-times" aria-hidden="true"></i>
-                        </button>
-                    </form>
-                {% endif %}
-                <div class="small text-secondary w-100">
-                    {{ 'passkey.created'|trans({ '%date%': passkey.createdTime|date('Y-m-d H:i') }, 'auth') }}
-                    {% if passkey.lastUsedTime %}
-                        · {{ 'passkey.last_used'|trans({ '%date%': passkey.lastUsedTime|date('Y-m-d H:i') }, 'auth') }}
-                    {% endif %}
-                </div>
-            </div>
+        {% if passkeys is empty %}
+            <p class="text-secondary mb-0">{{ 'passkey.empty'|trans([], 'auth') }}</p>
         {% else %}
-            <p class="text-secondary">{{ 'passkey.empty'|trans([], 'auth') }}</p>
-        {% endfor %}
+            <ul class="list-group list-group-flush">
+                {% for passkey in passkeys %}
+                    <li class="list-group-item d-flex align-items-center gap-3 px-0">
+                        <span class="d-inline-flex align-items-center justify-content-center flex-shrink-0 rounded-circle bg-primary bg-opacity-10 text-primary"
+                              style="width: 2.25rem; height: 2.25rem">
+                            <i class="fa-solid fa-key" aria-hidden="true"></i>
+                        </span>
+                        <div class="flex-grow-1 text-break">
+                            <div class="fw-semibold">{{ passkey.name }}</div>
+                            <div class="small text-secondary">
+                                <span class="d-block d-xl-inline">{{ 'passkey.created'|trans({ '%date%': passkey.createdTime|date('Y-m-d H:i') }, 'auth') }}</span>
+                                {% if passkey.lastUsedTime %}
+                                    <span class="d-block d-xl-inline">
+                                        <span class="d-none d-xl-inline mx-1" aria-hidden="true">·</span>
+                                        {{ 'passkey.last_used'|trans({ '%date%': passkey.lastUsedTime|date('Y-m-d H:i') }, 'auth') }}
+                                    </span>
+                                {% endif %}
+                            </div>
+                        </div>
+                        {% if can_remove_passkey %}
+                            <form class="flex-shrink-0" action="{{ path('dv_auth_passkey_remove', { id: passkey.id }) }}" method="post">
+                                <button class="btn btn-sm text-danger" type="submit" name="_token"
+                                        aria-label="{{ 'passkey.remove'|trans({ '%name%': passkey.name }, 'auth') }}"
+                                        title="{{ 'passkey.remove'|trans({ '%name%': passkey.name }, 'auth') }}"
+                                        value="{{ csrf_token('dv_auth_passkey_remove_' ~ passkey.id) }}">
+                                    <i class="fa-solid fa-times" aria-hidden="true"></i>
+                                </button>
+                            </form>
+                        {% endif %}
+                    </li>
+                {% endfor %}
+            </ul>
+        {% endif %}
         {% if can_link_passkey %}
-            <form data-passkey="create" data-options="{{ path('dv_auth_passkey_link_options') }}"
-                  data-complete="{{ path('dv_auth_passkey_link_complete') }}"
-                  data-token="{{ csrf_token('dv_auth_passkey_link') }}"
-                  data-error="{{ 'passkey.error'|trans([], 'auth') }}" hidden>
-                <label class="form-label" for="new-passkey-name">{{ 'passkey.name'|trans([], 'auth') }}</label>
-                <div class="input-group">
-                    <input class="form-control" type="text" name="name" id="new-passkey-name"
-                           value="{{ 'passkey.default_name'|trans([], 'auth') }}" required>
-                    <button class="btn btn-outline-primary" type="submit" data-passkey-start>{{ 'passkey.add'|trans([], 'auth') }}</button>
-                </div>
-                <p class="text-danger mt-2 mb-0" role="alert" data-passkey-status hidden></p>
-            </form>
-            <p class="text-secondary mb-0" data-passkey-unsupported>{{ 'passkey.add_unsupported'|trans([], 'auth') }}</p>
-            {% include '@DvAuth/passkey/_browser.html.twig' %}
+            <button class="btn btn-outline-primary mt-3" type="button" data-bs-toggle="modal" data-bs-target="#dv-passkey-modal"
+                    data-passkey-supported hidden>
+                <i class="fa-solid fa-plus me-1" aria-hidden="true"></i>
+                {{ 'passkey.add'|trans([], 'auth') }}
+            </button>
+            <p class="text-secondary mt-3 mb-0" data-passkey-unsupported>{{ 'passkey.add_unsupported'|trans([], 'auth') }}</p>
         {% elseif passkey_needs_recent_login %}
-            <a href="{{ path('user-login', { _target_path: path(account_route), reauthenticate: 1 }) }}">
+            <a class="d-inline-block mt-3" href="{{ path('user-login', { _target_path: path(account_route), reauthenticate: 1 }) }}">
                 {{ 'passkey.sign_in_again'|trans([], 'auth') }}
             </a>
         {% endif %}
     </div>
 </div>
+{% if can_link_passkey %}
+    <div class="modal fade" id="dv-passkey-modal" tabindex="-1" aria-labelledby="dv-passkey-modal-title" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title fs-5" id="dv-passkey-modal-title">{{ 'passkey.add'|trans([], 'auth') }}</h2>
+                    <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="{{ 'passkey.close'|trans([], 'auth') }}"></button>
+                </div>
+                <form data-passkey="create" data-options="{{ path('dv_auth_passkey_link_options') }}"
+                      data-complete="{{ path('dv_auth_passkey_link_complete') }}"
+                      data-token="{{ csrf_token('dv_auth_passkey_link') }}"
+                      data-error="{{ 'passkey.error'|trans([], 'auth') }}" hidden>
+                    <div class="modal-body">
+                        <label class="form-label" for="new-passkey-name">{{ 'passkey.name'|trans([], 'auth') }}</label>
+                        <input class="form-control" type="text" name="name" id="new-passkey-name"
+                               value="{{ 'passkey.default_name'|trans([], 'auth') }}" required>
+                        <p class="text-danger mt-2 mb-0" role="alert" data-passkey-status hidden></p>
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-secondary" type="button" data-bs-dismiss="modal">{{ 'passkey.cancel'|trans([], 'auth') }}</button>
+                        <button class="btn btn-primary" type="submit" data-passkey-start>{{ 'passkey.add_submit'|trans([], 'auth') }}</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    {% include '@DvAuth/passkey/_browser.html.twig' %}
+{% endif %}

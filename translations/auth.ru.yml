@@ -138,6 +138,9 @@ passkey:
   register: Зарегистрироваться с ключом доступа
   registration_title: Регистрация с ключом доступа
   add: Добавить ключ доступа
+  add_submit: Добавить
+  cancel: Отмена
+  close: Закрыть
   remove: Удалить ключ доступа %name%
   name: Название ключа доступа
   default_name: Мой ключ доступа

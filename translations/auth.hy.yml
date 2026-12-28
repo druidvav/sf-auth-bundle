@@ -138,6 +138,9 @@ passkey:
   register: Գրանցվել անցաբանալու միջոցով
   registration_title: Գրանցում անցաբանալու միջոցով
   add: Ավելացնել անցաբանալի
+  add_submit: Ավելացնել
+  cancel: Չեղարկել
+  close: Փակել
   remove: Հեռացնել %name% անցաբանալին
   name: Անցաբանալու անունը
   default_name: Իմ անցաբանալին
