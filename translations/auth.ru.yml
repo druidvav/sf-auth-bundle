@@ -15,6 +15,7 @@ page_oauth_link:
   error_email_not_verified: "Войдите привычным способом, затем подключите сервис в профиле."
 
 fields:
+  password_current: Текущий пароль
   full_name: Полное имя
   email: Электронная почта
   password_new: Новый пароль
@@ -26,6 +27,7 @@ message:
     Ваш адрес электронной почты ещё не подтверждён. Проверьте папку «Входящие» или %link_start%запросите новое письмо%link_end% со ссылкой для подтверждения.
 
 action:
+  save: Сохранить
   continue: Продолжить
   to_website: Главная страница
   login: Войти
@@ -100,3 +102,32 @@ page_remove:
   btn_cancel: Отменить удаление учетной записи
   message_scheduled: Ваша учетная запись поставлена в очередь на удаление и будет удалена через 7 дней.
   message_canceled: Ваша учетная запись больше не стоит в очереди на удаление.
+
+page_account:
+  page_title: Учётная запись %email%
+  navigation: Мой профиль
+  setup_title: Учётные данные
+  change_password_title: Смена пароля
+  set_password: Установка пароля
+  set_password_by_email: Запросить ссылку для установки пароля
+  confirm_email_to_set_password: Запросить подтверждение почты для установки пароля
+  remove_account: Вы можете %link_start%полностью удалить учётную запись%link_end%.
+  oauth_title: Социальные сети
+  oauth_connect: Подключить %service%
+  oauth_sign_in_to_manage: Войдите повторно, чтобы управлять привязками
+  oauth_unlink: Удалить привязку
+  password_required_for_email: Для изменения электронной почты введите текущий пароль.
+  sign_in_to_change_email: Войдите повторно, чтобы изменить электронную почту
+  error_current_password: Введите верный текущий пароль.
+  error_blocked: В этой сессии нельзя изменить электронную почту или пароль.
+  message_settings_saved: Настройки учётной записи сохранены.
+  message_password_changed: Ваш пароль успешно изменён.
+  error_email_not_sent: Настройки учётной записи сохранены, но письмо с подтверждением не отправлено. Попробуйте ещё раз.
+  message_email_change_requested: Мы отправили ссылку для подтверждения на адрес "%email%". Текущий адрес действует до подтверждения нового.
+
+page_account_confirm_email:
+  page_title: Подтвердите новый адрес электронной почты
+  description: Подтвердите изменение электронной почты на "%email%".
+  submit: Подтвердить адрес
+  message_success: Адрес электронной почты изменён и подтверждён.
+  error_invalid_link: Ссылка недействительна или устарела. Запросите изменение адреса в профиле ещё раз.

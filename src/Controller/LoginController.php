@@ -2,10 +2,10 @@
 
 namespace Druidvav\AuthBundle\Controller;
 
+use Druidvav\AuthBundle\OAuth\OAuthProviders;
 use Druidvav\AuthBundle\Security\LoginTarget;
 use Druidvav\PageMetadataBundle\PageMetadata;
 use LogicException;
-use Psr\Container\ContainerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -24,7 +24,7 @@ final class LoginController extends AbstractController
         private readonly TranslatorInterface $translator,
         private readonly string $successRoute,
         private readonly ?PageMetadata $pageMetadata = null,
-        private readonly ?ContainerInterface $oauthServiceLocator = null,
+        private readonly OAuthProviders $oauthProviders = new OAuthProviders(),
     ) {
     }
 
@@ -40,18 +40,11 @@ final class LoginController extends AbstractController
 
         $this->pageMetadata?->addTitle($this->translator->trans('page_login.page_title', [], 'auth'));
 
-        $oauthProviders = [];
-        foreach (['google', 'apple'] as $provider) {
-            if ($this->oauthServiceLocator?->has($provider)) {
-                $oauthProviders[] = $provider;
-            }
-        }
-
         return $this->render('@DvAuth/auth/login.html.twig', [
             'error' => $this->authenticationUtils->getLastAuthenticationError(),
             'last_username' => $this->authenticationUtils->getLastUsername(),
             'remembered' => $this->security->isGranted('IS_AUTHENTICATED_REMEMBERED'),
-            'oauth_providers' => $oauthProviders,
+            'oauth_providers' => $this->oauthProviders->names(),
         ]);
     }
 

@@ -3,6 +3,7 @@
 namespace Druidvav\AuthBundle\Tests;
 
 use Druidvav\AuthBundle\Controller\LoginController;
+use Druidvav\AuthBundle\OAuth\OAuthProviders;
 use Druidvav\AuthBundle\Security\LoginTarget;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\DependencyInjection\Container;
@@ -151,7 +152,7 @@ check(!str_contains($html, 'btn-google') && !str_contains($html, 'btn-apple'), '
 foreach ([[], ['google'], ['apple'], ['google', 'apple']] as $providers) {
     $providerFactory = static fn () => throw new \RuntimeException('Login must not instantiate OAuth providers.');
     $oauthServices = array_fill_keys([...$providers, 'unsupported'], $providerFactory);
-    $oauthController = new LoginController($target, $authenticationUtils, $security, $translator, 'home', oauthServiceLocator: new ServiceLocator($oauthServices));
+    $oauthController = new LoginController($target, $authenticationUtils, $security, $translator, 'home', oauthProviders: new OAuthProviders(new ServiceLocator($oauthServices)));
     $oauthController->setContainer($container);
     $oauthHtml = $oauthController->login($login)->getContent();
 

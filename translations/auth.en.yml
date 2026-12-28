@@ -15,6 +15,7 @@ page_oauth_link:
   error_email_not_verified: "Sign in with your existing method, then connect the provider from your profile."
 
 fields:
+  password_current: Current password
   full_name: Full name
   email: Email address
   password_new: New password
@@ -26,6 +27,7 @@ message:
     Your email address hasn’t been confirmed. Check your inbox or %link_start%request a new confirmation email%link_end%.
 
 action:
+  save: Save
   continue: Continue
   to_website: Index page
   login: Sign in
@@ -100,3 +102,32 @@ page_remove:
   btn_cancel: Cancel account deletion
   message_scheduled: Your account is about to be deleted and will be removed in 7 days.
   message_canceled: Your account is not longer in line to be deleted.
+
+page_account:
+  page_title: Account %email%
+  navigation: My profile
+  setup_title: Account setup
+  change_password_title: Change password
+  set_password: Set a password
+  set_password_by_email: Request a link to set your password
+  confirm_email_to_set_password: Request an email confirmation link to set a password
+  remove_account: You can %link_start%permanently delete your account%link_end%.
+  oauth_title: Connected accounts
+  oauth_connect: Connect %service%
+  oauth_sign_in_to_manage: Sign in again to manage connected accounts
+  oauth_unlink: Unlink
+  password_required_for_email: Enter your current password to change your email address.
+  sign_in_to_change_email: Sign in again to change your email address
+  error_current_password: Enter your correct current password.
+  error_blocked: You cannot change your email address or password in this session.
+  message_settings_saved: Account settings saved.
+  message_password_changed: Your password was changed.
+  error_email_not_sent: Account settings were saved, but we could not send the confirmation email. Please try again.
+  message_email_change_requested: We sent a confirmation link to "%email%". Your current address stays in use until you confirm the new one.
+
+page_account_confirm_email:
+  page_title: Confirm your new email address
+  description: Confirm that you want to change your account email address to "%email%".
+  submit: Confirm email address
+  message_success: Your email address was updated and confirmed.
+  error_invalid_link: This link is invalid or has expired. Request a new email change from your profile.

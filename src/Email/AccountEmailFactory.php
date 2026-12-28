@@ -39,6 +39,14 @@ final class AccountEmailFactory
         return $this->createAccountMessage($user, 'user-email-changed', ['token' => $token]);
     }
 
+    public function emailChangeRequested(AuthUserInterface $user, string $email, SignedAccountLink $token): Message
+    {
+        return $this->createAccountMessage($user, 'user-email-change-requested', [
+            'new_email' => $email,
+            'token' => $token,
+        ])->setTo($email);
+    }
+
     public function changedFromOldEmail(AuthUserInterface $user, mixed $oldEmail): Message
     {
         return $this->createAccountMessage($user, 'user-email-changed-old')->setTo($oldEmail);

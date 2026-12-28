@@ -1,0 +1,70 @@
+{% extends 'skeleton.twig' %}
+
+{% block body %}
+    <div class="container pt-4 pb-5">
+        <h1 class="mb-4">{{ 'page_account.page_title'|trans({ '%email%': app.user.email }, 'auth') }}</h1>
+        <div class="row">
+            <div class="col-md-6">
+                {% block account_email_notice %}
+                    {% if not app.user.emailConfirmed and password_form is not null %}
+                        <div class="alert alert-warning">
+                            {% include '@DvAuth/recovery/resend.html.twig' with { warning: true } only %}
+                        </div>
+                    {% endif %}
+                {% endblock %}
+                <div class="card mb-3">
+                    <div class="card-header">{{ 'page_account.setup_title'|trans([], 'auth') }}</div>
+                    <div class="card-body">
+                        {% if password_form is null and not fully_authenticated %}
+                            <p>
+                                <a href="{{ path('user-login', { _target_path: path(account_route) }) }}">
+                                    {{ 'page_account.sign_in_to_change_email'|trans([], 'auth') }}
+                                </a>
+                            </p>
+                        {% endif %}
+                        {{ form(account_form) }}
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6">
+                {% block account_oauth %}
+                    {% if oauth_providers %}
+                        <div class="card mb-3">
+                            <div class="card-header">{{ 'page_account.oauth_title'|trans([], 'auth') }}</div>
+                            <div class="card-body">
+                                {% include '@DvAuth/account/_oauth.html.twig' %}
+                            </div>
+                        </div>
+                    {% endif %}
+                {% endblock %}
+                <div class="card mb-3">
+                    <div class="card-header">
+                        {{ (password_form is null ? 'page_account.set_password' : 'page_account.change_password_title')|trans([], 'auth') }}
+                    </div>
+                    <div class="card-body">
+                        {% if password_form is not null %}
+                            {{ form(password_form) }}
+                        {% elseif app.user.emailConfirmed %}
+                            <a href="{{ path('user-password-reset') }}">{{ 'page_account.set_password_by_email'|trans([], 'auth') }}</a>
+                        {% else %}
+                            {% include '@DvAuth/recovery/resend.html.twig' with { label: 'page_account.confirm_email_to_set_password' } only %}
+                        {% endif %}
+                    </div>
+                </div>
+                {% block account_deletion %}
+                    {% if account_deletion %}
+                        <div class="card mb-3 border-danger">
+                            <div class="card-header">{{ 'page_remove.title'|trans([], 'auth') }}</div>
+                            <div class="card-body">
+                                {{ 'page_account.remove_account'|trans({
+                                    '%link_start%': '<a href="' ~ path('user-remove')|e('html_attr') ~ '">',
+                                    '%link_end%': '</a>'
+                                }, 'auth')|raw }}
+                            </div>
+                        </div>
+                    {% endif %}
+                {% endblock %}
+            </div>
+        </div>
+    </div>
+{% endblock %}

@@ -1,0 +1,14 @@
+{% extends "email/email.html.twig" %}
+
+{% block body %}
+    {% set confirmation_url = url('user-account-confirm-email', {id: user.id, email: new_email, token: token.token, _locale: 'hy'}) %}
+    {% if utm_params|default('') %}
+        {% set confirmation_url = confirmation_url ~ ('?' in confirmation_url ? '&' : '?') ~ utm_params %}
+    {% endif %}
+
+    <h3>Հաստատեք ձեր նոր էլեկտրոնային փոստի հասցեն</h3>
+    <p>Հաստատեք, որ ցանկանում եք օգտագործել {{ new_email }} հասցեն {{ email_context.projectName }}-ում ձեր հաշվի համար։</p>
+    <p><a href="{{ confirmation_url }}" class="btn-primary">Հաստատել հասցեի փոփոխությունը</a></p>
+    <p>Հղումը վավեր է մինչև {{ token.expirationTime|date('d.m.Y H:i', 'UTC') }} (UTC)։</p>
+    <p>Եթե չեք խնդրել փոխել հասցեն, կարող եք անտեսել այս նամակը։</p>
+{% endblock %}

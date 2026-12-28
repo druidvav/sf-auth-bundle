@@ -15,6 +15,7 @@ page_oauth_link:
   error_email_not_verified: "Մուտք գործեք ձեր սովորական եղանակով, ապա կապեք ծառայությունը ձեր պրոֆիլում։"
 
 fields:
+  password_current: Ընթացիկ գաղտնաբառ
   full_name: Ձեր անունը
   email: Էլեկտրոնային հասցե
   password_new: Նոր գաղտնաբառ
@@ -26,6 +27,7 @@ message:
     Ձեր էլփոստի հասցեն դեռ չի հաստատվել։ Ստուգեք մուտքային նամակները կամ %link_start%խնդրեք նոր նամակ%link_end% հաստատման հղումով։
 
 action:
+  save: Պահպանել
   continue: Շարունակել
   to_website: Գլխավոր էջ
   login: Մուտք
@@ -100,3 +102,32 @@ page_remove:
   btn_cancel: Չեղարկել հաշվի ապաակտիվացումը
   message_scheduled: Ձեր հաշիվը հերթագրված է ապաակտիվացման համար և կջնջվի 7 օր հետո։
   message_canceled: Ձեր հաշիվն այլևս ապաակտիվացման հերթում չէ։
+
+page_account:
+  page_title: Հաշիվ %email%
+  navigation: Իմ էջը
+  setup_title: Հաշվի տվյալներ
+  change_password_title: Գաղտնաբառի փոփոխություն
+  set_password: Սահմանել գաղտնաբառ
+  set_password_by_email: Ստանալ գաղտնաբառ սահմանելու հղում
+  confirm_email_to_set_password: Ստանալ էլ. հասցեն հաստատելու հղում՝ գաղտնաբառ սահմանելու համար
+  remove_account: Դուք կարող եք %link_start%ամբողջությամբ ջնջել հաշիվը%link_end%։
+  oauth_title: Կապակցված հաշիվներ
+  oauth_connect: Միացնել %service%
+  oauth_sign_in_to_manage: Կրկին մուտք գործեք՝ կապակցված հաշիվները կառավարելու համար
+  oauth_unlink: Հեռացնել կապը
+  password_required_for_email: Էլ. հասցեն փոխելու համար մուտքագրեք ընթացիկ գաղտնաբառը։
+  sign_in_to_change_email: Կրկին մուտք գործեք՝ էլ. հասցեն փոխելու համար
+  error_current_password: Մուտքագրեք ճիշտ ընթացիկ գաղտնաբառը։
+  error_blocked: Այս սեսիայի ընթացքում չեք կարող փոխել էլ. հասցեն կամ գաղտնաբառը։
+  message_settings_saved: Ձեր հաշվի կարգավորումները պահպանվել են։
+  message_password_changed: Ձեր գաղտնաբառը փոխվել է։
+  error_email_not_sent: Հաշվի կարգավորումները պահպանվել են, բայց չհաջողվեց ուղարկել հաստատման նամակը։ Կրկին փորձեք։
+  message_email_change_requested: Հաստատման հղումն ուղարկել ենք «%email%» հասցեին։ Ընթացիկ հասցեն կգործի մինչև նորի հաստատումը։
+
+page_account_confirm_email:
+  page_title: Հաստատեք ձեր նոր էլ. հասցեն
+  description: Հաստատեք, որ ցանկանում եք փոխել հաշվի էլ. հասցեն «%email%» հասցեով։
+  submit: Հաստատել էլ. հասցեն
+  message_success: Ձեր էլ. հասցեն փոխվել և հաստատվել է։
+  error_invalid_link: Հղումն անվավեր է կամ ժամկետանց։ Հաշվի կարգավորումներում կրկին հարցում ուղարկեք։

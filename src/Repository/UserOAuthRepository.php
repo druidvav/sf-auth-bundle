@@ -8,6 +8,7 @@ use Doctrine\ORM\Query;
 use Doctrine\Persistence\ManagerRegistry;
 use Druidvav\AuthBundle\Contract\OAuthUserInterface;
 use Druidvav\AuthBundle\Entity\AbstractUserOAuth;
+use Druidvav\AuthBundle\OAuth\OAuthProviders;
 use LogicException;
 
 class UserOAuthRepository
@@ -20,6 +21,7 @@ class UserOAuthRepository
         private readonly ManagerRegistry $registry,
         private readonly string $userClass,
         private readonly string $linkClass,
+        private readonly OAuthProviders $providers,
     ) {
     }
 
@@ -31,6 +33,20 @@ class UserOAuthRepository
     public function createLink(OAuthUserInterface $user): AbstractUserOAuth
     {
         return (new ($this->linkClass)())->setUser($user);
+    }
+
+    /** @return list<AbstractUserOAuth> */
+    public function findLinks(OAuthUserInterface $user): array
+    {
+        $services = $this->providers->names();
+        if ($services === [] || $user->getId() === null) {
+            return [];
+        }
+
+        return $this->getEntityManager()->getRepository($this->linkClass)->findBy(
+            ['user' => $user, 'service' => $services],
+            ['id' => 'ASC'],
+        );
     }
 
     public function findLink(string $resourceOwner, string $externalId): ?AbstractUserOAuth
@@ -95,7 +111,7 @@ class UserOAuthRepository
             }
 
             $link = $em->getRepository($this->linkClass)->findOneBy(['id' => $id, 'user' => $user]);
-            if ($link === null) {
+            if ($link === null || !in_array($link->getService(), $this->providers->names(), true)) {
                 return false;
             }
 
@@ -108,7 +124,7 @@ class UserOAuthRepository
                     ->andWhere('link.service IN (:services)')
                     ->setParameter('user', $user)
                     ->setParameter('id', $id)
-                    ->setParameter('services', ['google', 'apple'])
+                    ->setParameter('services', $this->providers->names())
                     ->getQuery()
                     ->getSingleScalarResult();
                 if ($remaining === 0) {

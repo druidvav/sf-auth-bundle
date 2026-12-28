@@ -48,6 +48,13 @@ final readonly class AuthMailer
             ->setLocale($locale ?? $user->getLocale());
     }
 
+    public function emailChangeRequested(AuthUserInterface $user, string $email, ?string $locale = null): Message
+    {
+        return $this->factory
+            ->emailChangeRequested($user, $email, $this->signer->emailChange($user, $email))
+            ->setLocale($locale ?? $user->getLocale());
+    }
+
     public function changedFromOldEmail(AuthUserInterface $user, string $oldEmail): Message
     {
         return $this->factory->changedFromOldEmail($user, $oldEmail);

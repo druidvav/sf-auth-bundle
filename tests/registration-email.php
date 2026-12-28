@@ -73,7 +73,22 @@ foreach (['/{_locale}/user', '/user'] as $prefix) {
         $html = $config->render($config->getHtmlBodyTemplatePath($preview), $preview->getVars());
         check(str_contains($html, '/confirm/15/preview'), 'The preview did not render with its placeholder token.');
         check(!str_contains($html, '1970') && !str_contains($html, '(UTC)'), 'The preview rendered a placeholder deadline.');
+
+        $targetEmail = 'new+profile@example.test';
+        $pending = $factory->emailChangeRequested($user, $targetEmail, $link)->setLocale($locale);
+        $subject = $config->render($config->getSubjectTemplatePath($pending), $pending->getVars());
+        $html = $config->render($config->getHtmlBodyTemplatePath($pending), $pending->getVars());
+        check($pending->getTo() === $targetEmail && $user->getEmail() !== $targetEmail, 'The email change message did not target the proposed address.');
+        check(str_contains($subject, 'example.test') && str_contains($html, $targetEmail), 'The email change message lost account context.');
+        check(str_contains($html, $expiry . ' (UTC)'), 'The email change deadline did not use the token expiry in UTC.');
+        check(preg_match('/href="([^"]+)" class="btn-primary">/', $html, $anchor) === 1, 'The email change message did not render a confirmation button.');
+        $url = parse_url(html_entity_decode($anchor[1], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        check($url['path'] === str_replace('{_locale}', $locale, $prefix) . '/account/confirm-email/15/confirmation-token', 'The email change link lost its route or locale.');
+        parse_str($url['query'], $query);
+        check($query['email'] === $targetEmail, 'The email change link lost its exact destination address.');
+        check($query['utm_campaign'] === 'user-email-change-requested/' . $locale, 'The email change link lost its tracking parameters.');
+        check($prefix !== '/user' || $query['_locale'] === $locale, 'The email change link lost its locale query parameter.');
     }
 }
 
-echo "Registration emails, localized routes, tracking, deadline and preview passed.\n";
+echo "Registration and email change messages, localized routes, tracking, deadline and preview passed.\n";

@@ -2,7 +2,9 @@
 
 namespace Druidvav\AuthBundle\Tests;
 
+use Druidvav\AuthBundle\Account\AccountService;
 use Druidvav\AuthBundle\Command\DeleteDueAccountsCommand;
+use Druidvav\AuthBundle\Controller\AccountController;
 use Druidvav\AuthBundle\Controller\AccountDeletionController;
 use Druidvav\AuthBundle\Controller\LoginController;
 use Druidvav\AuthBundle\Controller\OAuthController;
@@ -13,10 +15,13 @@ use Druidvav\AuthBundle\DvAuthBundle;
 use Druidvav\AuthBundle\Email\AccountEmailFactory;
 use Druidvav\AuthBundle\Email\AuthMailer;
 use Druidvav\AuthBundle\Email\EmailContext;
+use Druidvav\AuthBundle\Form\AccountForm;
+use Druidvav\AuthBundle\Form\PasswordChangeForm;
 use Druidvav\AuthBundle\Form\RegistrationForm;
 use Druidvav\AuthBundle\OAuth\OAuthAccountResolver;
 use Druidvav\AuthBundle\OAuth\OAuthBrowserState;
 use Druidvav\AuthBundle\OAuth\OAuthLogin;
+use Druidvav\AuthBundle\OAuth\OAuthProviders;
 use Druidvav\AuthBundle\OAuth\OAuthStateStore;
 use Druidvav\AuthBundle\OAuth\UserOAuthService;
 use Druidvav\AuthBundle\Recovery\AccountRecovery;
@@ -33,6 +38,7 @@ use Druidvav\AuthBundle\Security\UserProvider;
 use Symfony\Bundle\FrameworkBundle\DependencyInjection\FrameworkExtension;
 use Symfony\Bundle\SecurityBundle\DependencyInjection\SecurityExtension;
 use Symfony\Bundle\SecurityBundle\DependencyInjection\Security\Factory\FormLoginFactory;
+use Symfony\Bundle\SecurityBundle\DependencyInjection\Security\Factory\RememberMeFactory;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\Config\Definition\Processor;
 use Symfony\Component\DependencyInjection\ChildDefinition;
@@ -70,6 +76,7 @@ function loadSecurityConfig(array $authConfig, array ...$securityConfigs): array
     $authExtension = (new DvAuthBundle())->getContainerExtension();
     $securityExtension = new SecurityExtension();
     $securityExtension->addAuthenticatorFactory(new FormLoginFactory());
+    $securityExtension->addAuthenticatorFactory(new RememberMeFactory());
     $container->registerExtension($authExtension);
     $container->registerExtension($securityExtension);
     $container->loadFromExtension('dv_auth', $authConfig);
@@ -145,10 +152,19 @@ check($routeLoader->hasTag('routing.route_loader'), 'Auth route loader is not av
 check($routeLoader->getArguments() === [false, false], 'Auth route loader received incorrect defaults for password login.');
 check(!$recovery->hasDefinition(AccountDeletionController::class), 'Account deletion controller was registered while disabled.');
 check(!$recovery->hasDefinition(OAuthController::class), 'OAuth controller was registered without OAuth configuration.');
+check(!$default->hasDefinition(AccountController::class), 'The account controller requires web configuration.');
+$account = $recovery->getDefinition(AccountController::class);
+check($account->hasTag('controller.service_arguments') && $account->hasTag('container.service_subscriber'), 'Account controller tags are missing.');
+check($account->getArgument('$accountRoute') === 'user-account', 'Account route default was ignored.');
+check($account->getArgument('$oauthRepository') === null, 'Profile requires OAuth when it is disabled.');
+checkReference($recovery->getDefinition(AccountService::class)->getArgument('$repository'), 'app.user_repository');
+foreach ([AccountForm::class, PasswordChangeForm::class] as $type) {
+    check($recovery->getDefinition($type)->hasTag('form.type'), 'Profile form type is missing.');
+}
 $loginController = $recovery->getDefinition(LoginController::class);
 check($loginController->isAutowired() && $loginController->hasTag('controller.service_arguments') && $loginController->hasTag('container.service_subscriber'), 'Login controller service tags are incomplete.');
 check($loginController->getArgument('$successRoute') === 'homepage', 'Login success route was ignored.');
-check($loginController->getArgument('$oauthServiceLocator') === null, 'Password login received an OAuth service locator without OAuth configuration.');
+check($recovery->getDefinition(OAuthProviders::class)->getArgument('$locator') === null, 'Password login received an OAuth service locator without OAuth configuration.');
 check($recovery->getDefinition(LoginTarget::class)->getArgument('$firewallName') === 'main', 'Login target firewall was ignored.');
 check($recovery->getDefinition(LoginSuccessHandler::class)->getArgument('$defaultSuccessRoute') === 'homepage', 'Login handler default success route was ignored.');
 $recoveryPool = $recovery->getDefinition('dv_auth.recovery.cache');
@@ -234,6 +250,41 @@ check($firewalls['main']['form_login']['check_path'] === 'user-login-check', 'We
 check($firewalls['main']['form_login']['enable_csrf'], 'Web firewall did not enable login CSRF.');
 check($firewalls['main']['form_login']['success_handler'] === LoginSuccessHandler::class, 'Web firewall did not receive the login success handler.');
 check($firewalls['main']['logout']['path'] === 'user-logout' && $firewalls['main']['logout']['target'] === 'user-login', 'Web firewall did not receive logout routes.');
+check(!isset($firewalls['main']['remember_me']), 'Web configuration enabled remember-me without a firewall setting.');
+
+$rememberMeConfig = ['firewalls' => ['main' => ['remember_me' => [
+    'name' => 'ACCOUNT_REMEMBERME',
+    'signature_properties' => ['password', 'email'],
+]]]];
+$rememberMe = loadSecurityConfig($webConfig, $securityConfig, $rememberMeConfig)['firewalls']['main']['remember_me'];
+foreach ([
+    'name' => 'ACCOUNT_REMEMBERME',
+    'signature_properties' => ['password', 'email'],
+    'secret' => '%kernel.secret%',
+    'lifetime' => 31536000,
+    'path' => '/',
+    'domain' => null,
+] as $option => $value) {
+    check(array_key_exists($option, $rememberMe) && $rememberMe[$option] === $value, sprintf('Unexpected remember-me value for "%s".', $option));
+}
+
+$rememberMeOverrides = [
+    'secret' => 'custom-remember-me-secret',
+    'lifetime' => 3600,
+    'path' => '/account',
+    'domain' => 'example.com',
+];
+$rememberMe = loadSecurityConfig($webConfig, $securityConfig, $rememberMeConfig, [
+    'firewalls' => ['main' => ['remember_me' => $rememberMeOverrides]],
+])['firewalls']['main']['remember_me'];
+foreach ($rememberMeOverrides as $option => $value) {
+    check($rememberMe[$option] === $value, sprintf('Explicit remember-me value for "%s" was overwritten.', $option));
+}
+
+$firewalls = loadSecurityConfig($webConfig, $securityConfig, $rememberMeConfig, [
+    'firewalls' => ['main' => ['remember_me' => false]],
+])['firewalls'];
+check(!isset($firewalls['main']['remember_me']), 'Web configuration enabled explicitly disabled remember-me.');
 
 $firewalls = loadSecurityConfig($webConfig, $securityConfig, ['firewalls' => ['main' => [
     'user_checker' => 'app.user_checker',
@@ -273,7 +324,7 @@ $controllerContainer = loadConfig($webConfig + [
     'oauth' => $controllerConfig + ['continuation' => 'app.oauth_continuation'],
 ]);
 check($controllerContainer->getDefinition(AuthRouteLoader::class)->getArguments() === [true, false], 'Auth route loader did not receive the enabled OAuth setting.');
-checkReference($controllerContainer->getDefinition(LoginController::class)->getArgument('$oauthServiceLocator'), 'dv.oauth.service_locator');
+checkReference($controllerContainer->getDefinition(OAuthProviders::class)->getArgument('$locator'), 'dv.oauth.service_locator');
 check($controllerContainer->getDefinition(RecoveryController::class)->getArgument('$accountRoute') === 'profile', 'Recovery account route was ignored.');
 $pool = $controllerContainer->getDefinition('dv_auth.oauth.state_cache');
 check($pool instanceof ChildDefinition && $pool->getParent() === 'cache.adapter.memcached', 'OAuth cache does not use the Memcached adapter.');
@@ -291,6 +342,8 @@ check($controller->isAutowired() && !$controller->isAutoconfigured(), 'OAuth con
 check($controller->hasTag('controller.service_arguments') && $controller->hasTag('container.service_subscriber'), 'OAuth controller service tags are incomplete.');
 $repository = $controllerContainer->getDefinition(UserOAuthRepository::class);
 checkReference($repository->getArgument(0), 'doctrine');
+checkReference($repository->getArgument(3), OAuthProviders::class);
+checkReference($controllerContainer->getDefinition(AccountController::class)->getArgument('$oauthRepository'), UserOAuthRepository::class);
 check($repository->getArgument(1) === TestUser::class, 'OAuth repository user class was ignored.');
 check($repository->getArgument(2) === $controllerConfig['entity_class'], 'OAuth link entity class was ignored.');
 $accountStorage = $controllerContainer->getDefinition(UserOAuthService::class);

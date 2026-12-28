@@ -1,0 +1,21 @@
+{% extends 'skeleton.twig' %}
+
+{% block bodyArgs %}class="page-login"{% endblock %}
+
+{% block body %}
+    <div class="container">
+        <div class="login-block">
+            <h1>{{ 'page_account_confirm_email.page_title'|trans([], 'auth') }}</h1>
+            {% if can_confirm %}
+                <p>{{ 'page_account_confirm_email.description'|trans({ '%email%': link_parameters.email }, 'auth') }}</p>
+                <form action="{{ path('user-account-confirm-email', link_parameters) }}" method="post">
+                    <input type="hidden" name="_token" value="{{ csrf_token('user-account-confirm-email') }}">
+                    <button type="submit" class="btn btn-primary">{{ 'page_account_confirm_email.submit'|trans([], 'auth') }}</button>
+                </form>
+            {% else %}
+                <p>{{ (success ? 'page_account_confirm_email.message_success' : 'page_account_confirm_email.error_invalid_link')|trans([], 'auth') }}</p>
+                <a href="{{ path(success_route) }}">{{ 'action.to_website'|trans([], 'auth') }}</a>
+            {% endif %}
+        </div>
+    </div>
+{% endblock %}

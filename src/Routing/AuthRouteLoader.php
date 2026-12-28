@@ -2,6 +2,7 @@
 
 namespace Druidvav\AuthBundle\Routing;
 
+use Druidvav\AuthBundle\Controller\AccountController;
 use Druidvav\AuthBundle\Controller\AccountDeletionController;
 use Druidvav\AuthBundle\Controller\LoginController;
 use Druidvav\AuthBundle\Controller\OAuthController;
@@ -23,6 +24,7 @@ final readonly class AuthRouteLoader
         $routes = $loader->import(LoginController::class, 'attribute');
         $routes->addCollection($loader->import(RecoveryController::class, 'attribute'));
         $routes->addCollection($loader->import(RegistrationController::class, 'attribute'));
+        $routes->addCollection($loader->import(AccountController::class, 'attribute'));
         if ($this->oauth) {
             $routes->addCollection($loader->import(OAuthController::class, 'attribute'));
         }

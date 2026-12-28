@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use Symfony\Component\PropertyAccess\PropertyAccessorInterface;
 use Symfony\Component\Security\Core\Signature\Exception\InvalidSignatureException;
 use Symfony\Component\Security\Core\Signature\SignatureHasher;
+use Symfony\Component\Security\Core\User\UserInterface;
 
 final readonly class AccountLinkSigner
 {
@@ -16,6 +17,7 @@ final readonly class AccountLinkSigner
 
     private SignatureHasher $activationHasher;
     private SignatureHasher $restoreHasher;
+    private SignatureHasher $emailChangeHasher;
 
     public function __construct(
         PropertyAccessorInterface $propertyAccessor,
@@ -41,45 +43,64 @@ final readonly class AccountLinkSigner
             ['id', 'password'],
             hash_hmac('sha256', 'druidvav/auth-bundle:account-link:restore', $secret, true),
         );
+        $this->emailChangeHasher = new SignatureHasher(
+            $propertyAccessor,
+            ['user.id', 'user.email', 'user.password', 'newEmail'],
+            hash_hmac('sha256', 'druidvav/auth-bundle:account-link:email-change', $secret, true),
+        );
     }
 
     public function activation(AuthUserInterface $user): SignedAccountLink
     {
         $this->requireUnconfirmedEmail($user);
+        $this->requireUserId($user);
 
         return $this->issue($this->activationHasher, $user, $this->activationLifetime);
     }
 
     public function restore(AuthUserInterface $user): SignedAccountLink
     {
+        $this->requireUserId($user);
+
         return $this->issue($this->restoreHasher, $user, $this->restoreLifetime);
+    }
+
+    public function emailChange(AuthUserInterface $user, string $newEmail): SignedAccountLink
+    {
+        $this->requireUserId($user);
+
+        return $this->issue($this->emailChangeHasher, new PendingEmailChange($user, $newEmail), $this->activationLifetime);
     }
 
     public function verifyActivation(AuthUserInterface $user, string $token): void
     {
         $this->requireUnconfirmedEmail($user);
+        $this->requireUserId($user);
         $this->verify($this->activationHasher, $user, $token);
     }
 
     public function verifyRestore(AuthUserInterface $user, string $token): void
     {
+        $this->requireUserId($user);
         $this->verify($this->restoreHasher, $user, $token);
     }
 
-    private function issue(SignatureHasher $hasher, AuthUserInterface $user, int $lifetime): SignedAccountLink
+    public function verifyEmailChange(AuthUserInterface $user, string $newEmail, string $token): void
     {
         $this->requireUserId($user);
+        $this->verify($this->emailChangeHasher, new PendingEmailChange($user, $newEmail), $token);
+    }
 
+    private function issue(SignatureHasher $hasher, UserInterface $user, int $lifetime): SignedAccountLink
+    {
         $expires = time() + $lifetime;
         $hash = $hasher->computeSignatureHash($user, $expires);
 
         return new SignedAccountLink($expires . '-' . $hash, new DateTimeImmutable('@' . $expires));
     }
 
-    private function verify(SignatureHasher $hasher, AuthUserInterface $user, string $token): void
+    private function verify(SignatureHasher $hasher, UserInterface $user, string $token): void
     {
-        $this->requireUserId($user);
-
         if (!preg_match('/\A([1-9][0-9]{0,18})-([A-Za-z0-9_~-]+)\z/', $token, $parts)) {
             throw new InvalidSignatureException('Invalid account link.');
         }

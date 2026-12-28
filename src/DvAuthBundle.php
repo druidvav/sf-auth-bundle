@@ -2,7 +2,9 @@
 
 namespace Druidvav\AuthBundle;
 
+use Druidvav\AuthBundle\Account\AccountService;
 use Druidvav\AuthBundle\Command\DeleteDueAccountsCommand;
+use Druidvav\AuthBundle\Controller\AccountController;
 use Druidvav\AuthBundle\Controller\AccountDeletionController;
 use Druidvav\AuthBundle\Controller\LoginController;
 use Druidvav\AuthBundle\Controller\OAuthController;
@@ -13,10 +15,13 @@ use Druidvav\AuthBundle\Email\AccountEmailFactory;
 use Druidvav\AuthBundle\Email\AccountLinkSigner;
 use Druidvav\AuthBundle\Email\AuthMailer;
 use Druidvav\AuthBundle\Email\EmailContext;
+use Druidvav\AuthBundle\Form\AccountForm;
+use Druidvav\AuthBundle\Form\PasswordChangeForm;
 use Druidvav\AuthBundle\Form\RegistrationForm;
 use Druidvav\AuthBundle\OAuth\OAuthAccountResolver;
 use Druidvav\AuthBundle\OAuth\OAuthBrowserState;
 use Druidvav\AuthBundle\OAuth\OAuthLogin;
+use Druidvav\AuthBundle\OAuth\OAuthProviders;
 use Druidvav\AuthBundle\OAuth\OAuthStateStore;
 use Druidvav\AuthBundle\OAuth\UserOAuthService;
 use Druidvav\AuthBundle\Recovery\AccountRecovery;
@@ -304,18 +309,32 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
         $services->set(AuthRouteLoader::class)
             ->args([isset($config['oauth']), $config['account_deletion']])
             ->tag('routing.route_loader');
+        $services->set(AccountService::class)->autowire()
+            ->arg('$repository', service($config['user_repository']));
+        $services->set(AccountForm::class)->autowire()->tag('form.type');
+        $services->set(PasswordChangeForm::class)->autowire()->tag('form.type');
+        $services->set(AccountController::class)->autowire()
+            ->tag('controller.service_arguments')
+            ->tag('container.service_subscriber')
+            ->args([
+                '$successRoute' => $config['success_route'],
+                '$accountRoute' => $config['account_route'] ?? 'user-account',
+                '$pageMetadata' => service('page_metadata')->nullOnInvalid(),
+                '$oauthRepository' => isset($config['oauth']) ? service(UserOAuthRepository::class) : null,
+            ]);
         $services->set(LoginTarget::class)->args([
             '$firewallName' => $config['firewall'],
         ]);
         $services->set(LoginSuccessHandler::class)->autowire()
             ->arg('$defaultSuccessRoute', $config['success_route']);
+        $services->set(OAuthProviders::class)
+            ->arg('$locator', isset($config['oauth']) ? service('dv.oauth.service_locator') : null);
         $services->set(LoginController::class)->autowire()
             ->tag('controller.service_arguments')
             ->tag('container.service_subscriber')
             ->args([
                 '$successRoute' => $config['success_route'],
                 '$pageMetadata' => service('page_metadata')->nullOnInvalid(),
-                '$oauthServiceLocator' => isset($config['oauth']) ? service('dv.oauth.service_locator') : null,
             ]);
 
         if ($config['account_deletion']) {
@@ -428,6 +447,7 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
             service('doctrine'),
             $config['user_class'],
             $oauth['entity_class'],
+            service(OAuthProviders::class),
         ]);
         $services->set(UserOAuthService::class)->autowire()
             ->arg('$allowRegistration', $oauth['allow_registration']);

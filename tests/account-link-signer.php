@@ -4,6 +4,7 @@ namespace Druidvav\AuthBundle\Tests;
 
 use Druidvav\AuthBundle\DvAuthBundle;
 use Druidvav\AuthBundle\Email\AccountLinkSigner;
+use Druidvav\AuthBundle\Email\PendingEmailChange;
 use Druidvav\AuthBundle\Email\SignedAccountLink;
 use InvalidArgumentException;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
@@ -43,13 +44,29 @@ $custom = new AccountLinkSigner($accessor, $secret, 60, 90);
 $start = time();
 $customActivation = $custom->activation($user);
 $customRestore = $custom->restore($user);
+$targetEmail = 'new@example.com';
+$customEmailChange = $custom->emailChange($user, $targetEmail);
 $end = time();
-foreach ([[$customActivation, 60], [$customRestore, 90]] as [$link, $seconds]) {
+foreach ([[$customActivation, 60], [$customRestore, 90], [$customEmailChange, 60]] as [$link, $seconds]) {
     $expiry = $link->expirationTime->getTimestamp();
     check($expiry >= $start + $seconds && $expiry <= $end + $seconds, 'Incorrect custom lifetime.');
 }
 $signer->verifyActivation($user, $customActivation->token);
 $signer->verifyRestore($user, $customRestore->token);
+$signer->verifyEmailChange($user, $targetEmail, $customEmailChange->token);
+expectException(InvalidSignatureException::class, fn () => $signer->verifyEmailChange($user, 'different@example.com', $customEmailChange->token), 'The signed destination email could be changed.');
+expectException(InvalidSignatureException::class, fn () => $signer->verifyEmailChange($user, $targetEmail, $customActivation->token), 'An activation link could change the email address.');
+expectException(InvalidSignatureException::class, fn () => $signer->verifyEmailChange($user, $targetEmail, $customRestore->token), 'A restore link could change the email address.');
+expectException(InvalidSignatureException::class, fn () => $signer->verifyRestore($user, $customEmailChange->token), 'An email change link could reset the password.');
+
+$emailChangeHasher = new SignatureHasher(
+    $accessor,
+    ['user.id', 'user.email', 'user.password', 'newEmail'],
+    hash_hmac('sha256', 'druidvav/auth-bundle:account-link:email-change', $secret, true),
+);
+$expires = time() - 60;
+$expiredEmailChange = $expires . '-' . $emailChangeHasher->computeSignatureHash(new PendingEmailChange($user, $targetEmail), $expires);
+expectException(ExpiredSignatureException::class, fn () => $signer->verifyEmailChange($user, $targetEmail, $expiredEmailChange), 'An expired email change link was accepted.');
 
 $issuedAt = time();
 $activation = $signer->activation($user);
@@ -108,11 +125,13 @@ $differentUser = clone $user;
 $differentUser->id++;
 expectException(InvalidSignatureException::class, fn () => $signer->verifyActivation($differentUser, $activation->token), 'Activation token accepted for a different ID.');
 expectException(InvalidSignatureException::class, fn () => $signer->verifyRestore($differentUser, $restore->token), 'Restore token accepted for a different ID.');
+expectException(InvalidSignatureException::class, fn () => $signer->verifyEmailChange($differentUser, $targetEmail, $customEmailChange->token), 'An email change link was accepted for a different user.');
 
 $renamedUser = clone $user;
 $renamedUser->email = 'other@example.com';
 expectException(InvalidSignatureException::class, fn () => $signer->verifyActivation($renamedUser, $activation->token), 'Activation token accepted after an email change.');
 expectException(InvalidSignatureException::class, fn () => $signer->verifyRestore($renamedUser, $restore->token), 'Restore token accepted after the identifier changed.');
+expectException(InvalidSignatureException::class, fn () => $signer->verifyEmailChange($renamedUser, $targetEmail, $customEmailChange->token), 'An email change link was accepted after the account email changed.');
 
 $confirmedUser = clone $user;
 $confirmedUser->emailConfirmed = true;
@@ -130,6 +149,7 @@ expectException(InvalidSignatureException::class, fn () => $signer->verifyRestor
 $resetUser = clone $user;
 $resetUser->password = 'updated-password-hash';
 expectException(InvalidSignatureException::class, fn () => $signer->verifyRestore($resetUser, $restore->token), 'Restore token accepted after resetting the password.');
+expectException(InvalidSignatureException::class, fn () => $signer->verifyEmailChange($resetUser, $targetEmail, $customEmailChange->token), 'An email change link was accepted after the password changed.');
 $signer->verifyActivation($resetUser, $activation->token);
 
 $newUser = clone $user;

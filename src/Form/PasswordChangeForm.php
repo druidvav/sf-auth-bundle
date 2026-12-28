@@ -1,0 +1,57 @@
+<?php
+
+namespace Druidvav\AuthBundle\Form;
+
+use Symfony\Component\Form\AbstractType;
+use Symfony\Component\Form\Extension\Core\Type\PasswordType;
+use Symfony\Component\Form\Extension\Core\Type\RepeatedType;
+use Symfony\Component\Form\Extension\Core\Type\SubmitType;
+use Symfony\Component\Form\FormBuilderInterface;
+use Symfony\Component\OptionsResolver\OptionsResolver;
+use Symfony\Component\Validator\Constraints as Assert;
+
+class PasswordChangeForm extends AbstractType
+{
+    public function buildForm(FormBuilderInterface $builder, array $options): void
+    {
+        $builder
+            ->add('checkPassword', PasswordType::class, [
+                'mapped' => false,
+                'label' => 'fields.password_current',
+                'attr' => [
+                    'class' => 'form-floating mb-3',
+                    'placeholder' => 'fields.password_current',
+                    'autocomplete' => 'current-password',
+                ],
+                'constraints' => [new Assert\NotBlank()],
+            ])
+            ->add('newPassword', RepeatedType::class, [
+                'type' => PasswordType::class,
+                'mapped' => false,
+                'invalid_message' => 'password_repeat_mismatch',
+                'first_options' => [
+                    'label' => 'fields.password_new',
+                    'attr' => [
+                        'class' => 'form-floating mb-3',
+                        'placeholder' => 'fields.password_new',
+                        'autocomplete' => 'new-password',
+                    ],
+                ],
+                'second_options' => [
+                    'label' => 'fields.password_repeat',
+                    'attr' => [
+                        'class' => 'form-floating mb-3',
+                        'placeholder' => 'fields.password_repeat',
+                        'autocomplete' => 'new-password',
+                    ],
+                ],
+                'constraints' => [new Assert\NotBlank(message: 'password_must_be_filled'), new Assert\Length(min: 6)],
+            ])
+            ->add('save', SubmitType::class, ['label' => 'page_password_set.submit']);
+    }
+
+    public function configureOptions(OptionsResolver $resolver): void
+    {
+        $resolver->setDefaults(['translation_domain' => 'auth']);
+    }
+}

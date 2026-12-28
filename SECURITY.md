@@ -38,6 +38,10 @@ dv_auth:
 
 Сервис вызывает `checkPreAuth()` до установки токена и преобразует `DisabledException` в `UserNotFoundException`. По умолчанию `authenticate($user)` не выпускает cookie. При вызове `authenticate($user, rememberMe: true)` обработчик создаёт remember-me cookie по настройкам firewall текущего запроса.
 
+## Remember-me
+
+Чтобы запоминать вход, добавьте `remember_me` к нужному firewall в `config/packages/security.yaml`. В этом блоке можно задать имя cookie через `name` и свойства пользователя для подписи через `signature_properties`. Symfony по умолчанию использует `%kernel.secret%` (значение `framework.secret`), срок жизни 31536000 секунд, путь `/` и домен `null` (текущий хост). Для переопределения задайте `secret`, `lifetime`, `path` или `domain` в том же блоке.
+
 ## Удаление аккаунта
 
 Удаление выключено по умолчанию. Для включения задайте `account_deletion: true` в `config/packages/dv_auth.yaml` вместе с `user_class` и `user_repository`. Класс пользователя реализует `Druidvav\AuthBundle\Contract\DeletableUserInterface`, а репозиторий реализует `Druidvav\AuthBundle\Contract\AccountDeletionRepositoryInterface`.
