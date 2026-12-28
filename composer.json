@@ -8,6 +8,8 @@
     },
     "require": {
         "php": "^8.4",
+        "doctrine/doctrine-bundle": "^3.0",
+        "doctrine/orm": "^3.0",
         "druidvav/email-bundle": "^3.2",
         "egulias/email-validator": "^3.2 || ^4.0",
         "psr/log": "^1.0 || ^2.0 || ^3.0",
@@ -26,15 +28,12 @@
         "symfony/security-http": "^7.4 || ^8.0",
         "symfony/translation-contracts": "^3.0",
         "symfony/twig-bundle": "^7.4 || ^8.0",
-        "symfony/validator": "^7.4 || ^8.0"
+        "symfony/validator": "^7.4 || ^8.0",
+        "web-auth/webauthn-lib": "^5.4.2"
     },
     "suggest": {
-        "web-auth/webauthn-lib": "Required for passkeys (^5.4.2).",
-        "doctrine/doctrine-bundle": "Required for the Doctrine-backed OAuth account storage.",
-        "doctrine/orm": "Required for the Doctrine-backed user provider, account registration, recovery and OAuth account storage.",
         "druidvav/page-metadata-bundle": "Used for login and recovery page titles when installed and registered.",
         "druidvav/simple-oauth-bundle": "Required for the bundled OAuth controller.",
-        "ext-memcached": "Required by the web authentication memcached_service configuration.",
-        "symfony/expression-language": "Required for the bundled OAuth controller authorization expressions."
+        "ext-memcached": "Required by the web authentication memcached_service configuration."
     }
 }

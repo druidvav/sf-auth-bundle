@@ -21,15 +21,14 @@ use Druidvav\SimpleOauthBundle\Service\OAuthService;
 use Exception;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
-use Symfony\Component\ExpressionLanguage\Expression;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Core\Exception\AuthenticationException;
+use Symfony\Component\Security\Core\Exception\InvalidCsrfTokenException;
 use Symfony\Component\Security\Core\Exception\UserNotFoundException;
-use Symfony\Component\Security\Http\Attribute\IsCsrfTokenValid;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
@@ -70,9 +69,10 @@ class OAuthController extends AbstractController
 
     #[Route(path: '/oauth/{service}/link', name: 'user-oauth-link', requirements: ['service' => 'google|apple'], methods: ['POST'])]
     #[IsGranted('IS_AUTHENTICATED_FULLY')]
-    #[IsCsrfTokenValid(new Expression('"oauth-link-" ~ args["service"]'))]
-    public function oauthLink(string $service): RedirectResponse
+    public function oauthLink(string $service, Request $request): RedirectResponse
     {
+        $this->requireCsrf($request, 'oauth-link-' . $service);
+
         $user = $this->getUser();
         if (!$user instanceof AuthUserInterface || !$user->isLoginAllowed() || null === $user->getId()) {
             throw $this->createAccessDeniedException();
@@ -281,9 +281,10 @@ class OAuthController extends AbstractController
 
     #[Route(path: '/unlink/{id}', name: 'user-oauth-unlink', requirements: ['id' => '\d+'], methods: ['POST'])]
     #[IsGranted('IS_AUTHENTICATED_FULLY')]
-    #[IsCsrfTokenValid(new Expression('"oauth-unlink-" ~ args["id"]'))]
-    public function removeOAuthLink(string $id): RedirectResponse
+    public function removeOAuthLink(string $id, Request $request): RedirectResponse
     {
+        $this->requireCsrf($request, 'oauth-unlink-' . $id);
+
         $user = $this->getUser();
         if (!$user instanceof AuthUserInterface || !$user->isLoginAllowed() || null === $user->getId()
             || !$this->accountStorage->removeLink($user, $id)) {
@@ -292,5 +293,13 @@ class OAuthController extends AbstractController
 
         $this->addFlash('success', $this->translator->trans('page_oauth_link.message_removed', [], 'auth'));
         return $this->redirectToRoute($this->accountRoute);
+    }
+
+    private function requireCsrf(Request $request, string $tokenId): void
+    {
+        $token = $request->getPayload()->all()['_token'] ?? null;
+        if (!is_string($token) || !$this->isCsrfTokenValid($tokenId, $token)) {
+            throw new InvalidCsrfTokenException('Invalid CSRF token.');
+        }
     }
 }

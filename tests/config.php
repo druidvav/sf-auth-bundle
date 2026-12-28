@@ -57,7 +57,6 @@ use Symfony\Component\Lock\Store\MemcachedStore;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 use Symfony\Component\RateLimiter\Storage\CacheStorage;
 use Symfony\Component\Security\Http\Session\SessionAuthenticationStrategyInterface;
-use Webauthn\PublicKeyCredentialRpEntity;
 
 require __DIR__ . '/bootstrap.php';
 
@@ -474,33 +473,29 @@ expectException(InvalidConfigurationException::class, fn () => loadConfig($webCo
 expectException(InvalidConfigurationException::class, fn () => loadConfig($providerConfig + ['passkey' => $passkeyConfig + ['allow_linking' => true]]), 'Passkeys were enabled without web authentication.');
 expectException(InvalidConfigurationException::class, fn () => loadConfig($webConfig + ['passkey' => $passkeyConfig + ['origins' => []]]), 'An explicitly empty origin list was accepted.');
 
-if (!class_exists(PublicKeyCredentialRpEntity::class)) {
-    expectException(InvalidConfigurationException::class, fn () => loadConfig($passkeyLinking), 'Enabled passkeys did not require the WebAuthn library.');
-} else {
-    $linking = loadConfig($passkeyLinking);
-    check($linking->getDefinition(AuthRouteLoader::class)->getArguments() === [false, false, true, false, true], 'Passkey linking implicitly enabled registration.');
-    check($linking->getDefinition(PasskeyConfiguration::class)->getArguments() === ['example.com', 'Example', ['https://example.com']], 'Passkeys did not receive default RP configuration.');
-    check($linking->getDefinition(RegistrationController::class)->getArgument('$passkeys') === null, 'Disabled passkey registration received the passkey service.');
-    checkReference($linking->getDefinition(PasskeyChallengeStore::class)->getArgument(0), 'dv_auth.passkey.challenge_cache');
-    checkReference($linking->getDefinition(PasskeyChallengeStore::class)->getArgument(1), 'dv_auth.lock_factory');
-    checkReference($linking->getDefinition(PasskeyChallengeStore::class)->getArgument(2), PasskeyConfiguration::class);
-    checkReference($linking->getDefinition(UserPasskeyRepository::class)->getArgument(3), 'app.user_repository');
-    checkReference($linking->getDefinition(PasskeyAuthenticator::class)->getArgument('$loginLimiter'), 'dv_auth.passkey.login_limiter');
-    checkReference($linking->getDefinition(ProgrammaticLogin::class)->getArgument('$sessionAuthenticationStrategy'), SessionAuthenticationStrategyInterface::class);
+$linking = loadConfig($passkeyLinking);
+check($linking->getDefinition(AuthRouteLoader::class)->getArguments() === [false, false, true, false, true], 'Passkey linking implicitly enabled registration.');
+check($linking->getDefinition(PasskeyConfiguration::class)->getArguments() === ['example.com', 'Example', ['https://example.com']], 'Passkeys did not receive default RP configuration.');
+check($linking->getDefinition(RegistrationController::class)->getArgument('$passkeys') === null, 'Disabled passkey registration received the passkey service.');
+checkReference($linking->getDefinition(PasskeyChallengeStore::class)->getArgument(0), 'dv_auth.passkey.challenge_cache');
+checkReference($linking->getDefinition(PasskeyChallengeStore::class)->getArgument(1), 'dv_auth.lock_factory');
+checkReference($linking->getDefinition(PasskeyChallengeStore::class)->getArgument(2), PasskeyConfiguration::class);
+checkReference($linking->getDefinition(UserPasskeyRepository::class)->getArgument(3), 'app.user_repository');
+checkReference($linking->getDefinition(PasskeyAuthenticator::class)->getArgument('$loginLimiter'), 'dv_auth.passkey.login_limiter');
+checkReference($linking->getDefinition(ProgrammaticLogin::class)->getArgument('$sessionAuthenticationStrategy'), SessionAuthenticationStrategyInterface::class);
 
-    $linkingWithoutRegistration = loadConfig($passkeyLinking + $disabledRegistration);
-    check($linkingWithoutRegistration->getDefinition(AuthRouteLoader::class)->getArguments() === [false, false, true, false, false], 'Disabled registration hid passkey linking routes.');
-    check($linkingWithoutRegistration->getDefinition(LoginController::class)->getArgument('$passkeyLogin') === true, 'Disabled registration hid passkey login.');
+$linkingWithoutRegistration = loadConfig($passkeyLinking + $disabledRegistration);
+check($linkingWithoutRegistration->getDefinition(AuthRouteLoader::class)->getArguments() === [false, false, true, false, false], 'Disabled registration hid passkey linking routes.');
+check($linkingWithoutRegistration->getDefinition(LoginController::class)->getArgument('$passkeyLogin') === true, 'Disabled registration hid passkey login.');
 
-    $registrationOnly = loadConfig($passkeyRegistration);
-    check($registrationOnly->getDefinition(AuthRouteLoader::class)->getArguments() === [false, false, false, true, true], 'Passkey registration implicitly enabled linking.');
-    check($registrationOnly->getDefinition(AccountController::class)->getArgument('$allowPasskeyLinking') === false, 'Registration-only profiles can link passkeys.');
-    checkReference($registrationOnly->getDefinition(AccountController::class)->getArgument('$passkeys'), PasskeyService::class);
-    checkReference($registrationOnly->getDefinition(RegistrationController::class)->getArgument('$passkeys'), PasskeyService::class);
-    check($registrationOnly->getDefinition(PasskeyConfiguration::class)->getArguments() === ['localhost', 'Example', ['http://localhost:8000']], 'Passkeys ignored explicitly configured origins.');
-    checkReference($registrationOnly->getDefinition(PasskeyChallengeStore::class)->getArgument(0), 'app.auth_cache');
-    checkReference($registrationOnly->getDefinition(PasskeyChallengeStore::class)->getArgument(1), 'app.auth_locks');
-}
+$registrationOnly = loadConfig($passkeyRegistration);
+check($registrationOnly->getDefinition(AuthRouteLoader::class)->getArguments() === [false, false, false, true, true], 'Passkey registration implicitly enabled linking.');
+check($registrationOnly->getDefinition(AccountController::class)->getArgument('$allowPasskeyLinking') === false, 'Registration-only profiles can link passkeys.');
+checkReference($registrationOnly->getDefinition(AccountController::class)->getArgument('$passkeys'), PasskeyService::class);
+checkReference($registrationOnly->getDefinition(RegistrationController::class)->getArgument('$passkeys'), PasskeyService::class);
+check($registrationOnly->getDefinition(PasskeyConfiguration::class)->getArguments() === ['localhost', 'Example', ['http://localhost:8000']], 'Passkeys ignored explicitly configured origins.');
+checkReference($registrationOnly->getDefinition(PasskeyChallengeStore::class)->getArgument(0), 'app.auth_cache');
+checkReference($registrationOnly->getDefinition(PasskeyChallengeStore::class)->getArgument(1), 'app.auth_locks');
 
 $firewalls = loadSecurityConfig($passkeyLinking, $securityConfig, ['firewalls' => ['main' => ['custom_authenticators' => ['app.authenticator']]]])['firewalls'];
 check(array_keys($firewalls) === ['dev', 'other', 'main'], 'Passkeys changed firewall order.');

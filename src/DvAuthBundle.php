@@ -56,7 +56,6 @@ use Symfony\Component\Lock\Store\MemcachedStore;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 use Symfony\Component\RateLimiter\Storage\CacheStorage;
 use Symfony\Component\Security\Http\Session\SessionAuthenticationStrategyInterface;
-use Webauthn\PublicKeyCredentialRpEntity;
 
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 
@@ -518,10 +517,6 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
 
     private function registerPasskeys(ServicesConfigurator $services, array $config, string $lockFactory): void
     {
-        if (!class_exists(PublicKeyCredentialRpEntity::class)) {
-            throw new InvalidConfigurationException('Install "web-auth/webauthn-lib:^5.4.2" to enable passkeys.');
-        }
-
         $passkey = $config['passkey'];
         $cachePool = $this->registerCachePool($services, $config, 'dv_auth.passkey.challenge_cache');
         $services->set(PasskeyConfiguration::class)->args([

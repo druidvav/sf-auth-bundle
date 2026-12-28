@@ -4,7 +4,7 @@
 
 ## Подключение
 
-Подключите DoctrineBundle и Doctrine ORM. Класс пользователя реализует `Druidvav\AuthBundle\Contract\AuthUserInterface`, а сервис репозитория — `Druidvav\AuthBundle\Contract\AccountRecoveryRepositoryInterface`. Метод `lockAccountRecoveryState()` читает актуальные поля пользователя под блокировкой строки в открытой транзакции. Он возвращает `Recovery\AccountRecoveryState` и работает с тем же менеджером Doctrine, который сохраняет изменения аккаунта.
+Зарегистрируйте DoctrineBundle в приложении и настройте ORM. Класс пользователя реализует `Druidvav\AuthBundle\Contract\AuthUserInterface`, а сервис репозитория — `Druidvav\AuthBundle\Contract\AccountRecoveryRepositoryInterface`. Метод `lockAccountRecoveryState()` читает актуальные поля пользователя под блокировкой строки в открытой транзакции. Он возвращает `Recovery\AccountRecoveryState` и работает с тем же менеджером Doctrine, который сохраняет изменения аккаунта.
 
 Настройте [веб-вход](README.md#веб-вход). `success_route` задаёт ссылку на странице подтверждения email. Маршрут входа называется `user-login`. Маршрут личного кабинета называется `user-account` по умолчанию. Для другого имени задайте `dv_auth.account_route`. Для писем восстановления и повторного подтверждения email бандл использует текущую локаль переводчика Symfony.
 

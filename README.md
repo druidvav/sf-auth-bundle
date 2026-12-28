@@ -1,6 +1,6 @@
 # druidvav/auth-bundle
 
-Symfony-бандл для входа и подготовки писем аккаунта. Требует PHP 8.4 и Symfony 7.4 или 8.x.
+Symfony-бандл для входа и подготовки писем аккаунта. Требует PHP 8.4 и Symfony 7.4 или 8.x. Composer устанавливает DoctrineBundle 3, Doctrine ORM 3 и `web-auth/webauthn-lib` версии `^5.4.2` вместе с бандлом.
 
 ## Возможности
 
@@ -158,4 +158,4 @@ dv_auth:
 
 ## Проверки
 
-С установленными зависимостями запустите `symfony php tests/account-link-signer.php`, `symfony php tests/config.php`, `symfony php tests/auth-services.php`, `symfony php tests/deletion.php`, `symfony php tests/registration.php` и `symfony php tests/recovery-limiter.php`. Проверка конфигурации читает определения контейнера без его компиляции. Для проверки провайдера нужен Doctrine ORM. Тест использует подмену менеджера сущностей в памяти.
+С установленными зависимостями запустите `symfony php tests/account-link-signer.php`, `symfony php tests/config.php`, `symfony php tests/auth-services.php`, `symfony php tests/deletion.php`, `symfony php tests/registration.php` и `symfony php tests/recovery-limiter.php`. Проверка конфигурации читает определения контейнера без его компиляции. Проверка провайдера подменяет менеджер сущностей в памяти. Для проверки CSRF в маршрутах OAuth запустите `symfony php tests/oauth-http.php`.

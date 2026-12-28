@@ -2,7 +2,7 @@
 
 ## Провайдер пользователей
 
-`Druidvav\AuthBundle\Security\UserProvider` загружает пользователя по email при входе и по ID при восстановлении сессии. Репозиторий реализует `Druidvav\AuthBundle\Contract\AuthUserRepositoryInterface` и возвращает `null`, если пользователь не найден. При смене алгоритма хеширования провайдер сохраняет новый хеш в транзакции Doctrine ORM. Для провайдера установите `doctrine/orm` и укажите класс пользователя и идентификатор сервиса репозитория в `config/packages/dv_auth.yaml`. Оба параметра задаются вместе.
+`Druidvav\AuthBundle\Security\UserProvider` загружает пользователя по email при входе и по ID при восстановлении сессии. Репозиторий реализует `Druidvav\AuthBundle\Contract\AuthUserRepositoryInterface` и возвращает `null`, если пользователь не найден. При смене алгоритма хеширования провайдер сохраняет новый хеш в транзакции Doctrine ORM. Для провайдера укажите класс пользователя и идентификатор сервиса репозитория в `config/packages/dv_auth.yaml`. Оба параметра задаются вместе.
 
 ```yaml
 dv_auth:

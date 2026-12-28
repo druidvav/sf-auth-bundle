@@ -16,7 +16,7 @@
 
 ## Готовые маршруты
 
-Готовый контроллер поддерживает Google и Apple. Установите и настройте `druidvav/simple-oauth-bundle`, указав `user-oauth-connect` как маршрут возврата. Для форм привязки и отвязки включите Symfony CSRF и установите `symfony/expression-language`. Для хранения привязок подключите DoctrineBundle и Doctrine ORM. Включите Symfony Validator.
+Готовый контроллер поддерживает Google и Apple. Установите и настройте `druidvav/simple-oauth-bundle`, указав `user-oauth-connect` как маршрут возврата. Для форм привязки и отвязки включите Symfony CSRF. Для хранения привязок зарегистрируйте DoctrineBundle в приложении и настройте ORM. Включите Symfony Validator.
 
 Класс пользователя должен реализовать `Druidvav\AuthBundle\Contract\OAuthUserInterface`. Он расширяет контракт `RegistrationUserInterface`. Если модель сохраняет язык пользователя, подключите [необязательный интерфейс локали](README.md#регистрация). Репозиторий использует поля пользователя `id`, `email`, `password` и `active`. При отвязке OAuth проверяет `active` и `password` под блокировкой строки пользователя.
 
