@@ -1,0 +1,20 @@
+{% extends "skeleton.twig" %}
+
+{% block bodyArgs %}class="page-login"{% endblock %}
+
+{% block body %}
+    <div class="container">
+        <div class="login-block">
+            <div class="title">
+                <h1>{{ 'page_register.page_title'|trans([], 'auth') }}</h1>
+            </div>
+
+            {{ form(form) }}
+
+            <div class="links">
+                <a href="{{ path('user-login') }}">{{ 'action.login'|trans([], 'auth') }}</a>
+                <a href="{{ path('user-password-reset') }}">{{ 'action.reset_password'|trans([], 'auth') }}</a>
+            </div>
+        </div>
+    </div>
+{% endblock %}

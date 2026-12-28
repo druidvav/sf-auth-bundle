@@ -121,10 +121,10 @@ function expectException(string $exception, callable $action, string $message): 
     throw new RuntimeException($message);
 }
 
-function loadAuthRoutes(bool $oauth = false): RouteCollection
+function loadAuthRoutes(bool $oauth = false, bool $accountDeletion = false): RouteCollection
 {
     $container = new Container();
-    $container->set(AuthRouteLoader::class, new AuthRouteLoader($oauth));
+    $container->set(AuthRouteLoader::class, new AuthRouteLoader($oauth, $accountDeletion));
     $loader = new PhpFileLoader(new FileLocator(dirname(__DIR__) . '/config'));
     new LoaderResolver([$loader, new ContainerLoader($container), new AttributeRouteControllerLoader()]);
 

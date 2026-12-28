@@ -5,6 +5,7 @@ namespace Druidvav\AuthBundle\OAuth;
 use DateTime;
 use Doctrine\ORM\NonUniqueResultException;
 use Druidvav\AuthBundle\Contract\AuthUserInterface;
+use Druidvav\AuthBundle\Contract\LocaleAwareUserInterface;
 use Druidvav\AuthBundle\Contract\OAuthAccountStorageInterface;
 use Druidvav\AuthBundle\Contract\OAuthUserInterface;
 use Druidvav\AuthBundle\Email\AuthMailer;
@@ -73,7 +74,9 @@ final class UserOAuthService implements OAuthAccountStorageInterface
         }
         $user->setEmail($email);
         $user->setEmailConfirmed(false);
-        $user->setLocale($locale);
+        if ($user instanceof LocaleAwareUserInterface) {
+            $user->setLocale($locale);
+        }
         if ($identity->name !== null && $identity->name !== '') {
             $user->setFullName($identity->name);
         }
@@ -94,7 +97,7 @@ final class UserOAuthService implements OAuthAccountStorageInterface
         }
 
         try {
-            $this->authMailer->registration($user)->send();
+            $this->authMailer->registration($user, locale: $locale)->send();
         } catch (UnexpectedResponseException $exception) {
             throw new OAuthAccountException(previous: $exception);
         } catch (Exception $exception) {

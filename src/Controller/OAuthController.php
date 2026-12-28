@@ -233,7 +233,7 @@ class OAuthController extends AbstractController
         }
 
         try {
-            $user = $this->oauthLogin->loadUserByOAuth($provider, $userInformation, $request->getLocale());
+            $user = $this->oauthLogin->loadUserByOAuth($provider, $userInformation, $this->translator->getLocale());
         } catch (OAuthEmailNotVerifiedException) {
             return $this->oauthFailure($title, 'error_email_not_verified', flash: $flash);
         } catch (OAuthEmailMissingException) {

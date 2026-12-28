@@ -1,12 +1,16 @@
 {% extends "email/email.html.twig" %}
 
 {% block body %}
-    <h3>
-        Вы успешно зарегистрировались на {{ email_context.projectDomain }}!
-    </h3>
-    <p>
-        Чтобы завершить регистрацию и начать работу с сервисом, подтвердите адрес электронной почты:
-    </p>
-    <p><a href="{{ url('user-confirm', { id : user.id, token: token.token }) }}?{{ utm_params }}"
-          class="btn-primary">Подтвердить электронную почту</a></p>
+    {% set confirmation_url = url('user-confirm', {id: user.id, token: token.token, _locale: 'ru'}) %}
+    {% if utm_params|default('') %}
+        {% set confirmation_url = confirmation_url ~ ('?' in confirmation_url ? '&' : '?') ~ utm_params %}
+    {% endif %}
+
+    <h3>Подтвердите адрес электронной почты</h3>
+    <p>Перейдите по ссылке, чтобы подтвердить адрес электронной почты для вашей учётной записи в {{ email_context.projectName }}.</p>
+    <p><a href="{{ confirmation_url }}" class="btn-primary">Подтвердить электронную почту</a></p>
+    {% if token.expirationTime.timestamp > 0 %}
+        <p>Ссылка действует до {{ token.expirationTime|date('d.m.Y H:i', 'UTC') }} (UTC).</p>
+    {% endif %}
+    <p>Если вы не запрашивали подтверждение, просто проигнорируйте это письмо.</p>
 {% endblock %}

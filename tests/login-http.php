@@ -64,7 +64,6 @@ expectException(ResourceNotFoundException::class, fn () => (new UrlMatcher($rout
 
 $routes = $oauthRoutes;
 $routes->addPrefix('/{_locale}/user');
-$routes->add('user-register', new Route('/{_locale}/user/register'));
 $routes->add('home', new Route('/{_locale}'));
 $context = new RequestContext();
 $context->setParameter('_locale', 'hy');

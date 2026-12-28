@@ -1,0 +1,16 @@
+{% extends "email/email.html.twig" %}
+
+{% block body %}
+    {% set confirmation_url = url('user-confirm', {id: user.id, token: token.token, _locale: 'hy'}) %}
+    {% if utm_params|default('') %}
+        {% set confirmation_url = confirmation_url ~ ('?' in confirmation_url ? '&' : '?') ~ utm_params %}
+    {% endif %}
+
+    <h3>Հաստատեք ձեր էլեկտրոնային փոստի հասցեն</h3>
+    <p>Անցեք հղումով՝ {{ email_context.projectName }} ծառայությունում ձեր հաշվի էլեկտրոնային փոստի հասցեն հաստատելու համար։</p>
+    <p><a href="{{ confirmation_url }}" class="btn-primary">Հաստատել էլեկտրոնային փոստի հասցեն</a></p>
+    {% if token.expirationTime.timestamp > 0 %}
+        <p>Հղումը գործում է մինչև {{ token.expirationTime|date('d.m.Y H:i', 'UTC') }} (UTC)։</p>
+    {% endif %}
+    <p>Եթե հաստատում չեք խնդրել, կարող եք անտեսել այս նամակը։</p>
+{% endblock %}

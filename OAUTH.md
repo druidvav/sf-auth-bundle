@@ -6,7 +6,7 @@
 
 Готовый контроллер поддерживает Google и Apple. Установите и настройте `druidvav/simple-oauth-bundle`, указав `user-oauth-connect` как маршрут возврата. Для форм привязки и отвязки включите Symfony CSRF и установите `symfony/expression-language`. Для хранения привязок подключите DoctrineBundle и Doctrine ORM. Включите Symfony Validator.
 
-Класс пользователя должен реализовать `Druidvav\AuthBundle\Contract\OAuthUserInterface`. Он расширяет `AuthUserInterface` методами `setLocale()`, `getFullName()` и `setFullName()`. Репозиторий использует поля пользователя `id`, `email`, `password` и `active`. При отвязке OAuth проверяет `active` и `password` под блокировкой строки пользователя.
+Класс пользователя должен реализовать `Druidvav\AuthBundle\Contract\OAuthUserInterface`. Он расширяет контракт `RegistrationUserInterface`. Если модель сохраняет язык пользователя, подключите [необязательный интерфейс локали](README.md#регистрация). Репозиторий использует поля пользователя `id`, `email`, `password` и `active`. При отвязке OAuth проверяет `active` и `password` под блокировкой строки пользователя.
 
 Создайте сущность привязки на базе `AbstractUserOAuth` и сопоставьте её полю `user` класс пользователя приложения. Обе сущности должны использовать один менеджер Doctrine. При включённом `auto_mapping` DoctrineBundle находит базовый класс автоматически. При явной настройке сопоставлений добавьте `DvAuthBundle: { type: attribute, is_bundle: true }` в список `mappings` нужного менеджера.
 
@@ -51,7 +51,7 @@ dv_auth:
         entity_class: App\Entity\UserOAuth
 ```
 
-По умолчанию OAuth позволяет входить в существующие аккаунты. Чтобы разрешить создание аккаунтов, установите `allow_registration: true` в `dv_auth.oauth` и заполните `dv_auth.email`. Обе сущности должны иметь публичный конструктор без обязательных аргументов. У нового пользователя `password` должен быть `null`. Для строгой проверки email установите `egulias/email-validator`. Пользователь и первая привязка сохраняются в одной операции. После сохранения бандл отправляет событие `Druidvav\AuthBundle\Event\OAuthUserRegistered`, затем письмо о регистрации.
+По умолчанию OAuth позволяет входить в существующие аккаунты. Чтобы разрешить создание аккаунтов, установите `allow_registration: true` в `dv_auth.oauth` и заполните `dv_auth.email`. Обе сущности должны иметь публичный конструктор без обязательных аргументов. У нового пользователя `password` должен быть `null`. Пользователь и первая привязка сохраняются в одной операции. После сохранения бандл отправляет событие `Druidvav\AuthBundle\Event\OAuthUserRegistered`, затем письмо о регистрации.
 
 Контроллер использует маршруты `user-login` и `user-account`. Для другого маршрута профиля укажите `dv_auth.account_route`. После успешного входа контроллер использует сохранённую цель или `dv_auth.success_route`. Чтобы продолжить отдельный запрос приложения после успешного входа, можно передать сервис `OAuthContinuationInterface` в `continuation`.
 

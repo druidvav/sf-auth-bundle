@@ -3,14 +3,17 @@
 namespace Druidvav\AuthBundle\Tests;
 
 use Druidvav\AuthBundle\Command\DeleteDueAccountsCommand;
+use Druidvav\AuthBundle\Controller\AccountDeletionController;
 use Druidvav\AuthBundle\Controller\LoginController;
 use Druidvav\AuthBundle\Controller\OAuthController;
 use Druidvav\AuthBundle\Controller\RecoveryController;
+use Druidvav\AuthBundle\Controller\RegistrationController;
 use Druidvav\AuthBundle\Deletion\AccountDeletion;
 use Druidvav\AuthBundle\DvAuthBundle;
 use Druidvav\AuthBundle\Email\AccountEmailFactory;
 use Druidvav\AuthBundle\Email\AuthMailer;
 use Druidvav\AuthBundle\Email\EmailContext;
+use Druidvav\AuthBundle\Form\RegistrationForm;
 use Druidvav\AuthBundle\OAuth\OAuthAccountResolver;
 use Druidvav\AuthBundle\OAuth\OAuthBrowserState;
 use Druidvav\AuthBundle\OAuth\OAuthLogin;
@@ -19,6 +22,7 @@ use Druidvav\AuthBundle\OAuth\UserOAuthService;
 use Druidvav\AuthBundle\Recovery\AccountRecovery;
 use Druidvav\AuthBundle\Recovery\RecoveryLimiter;
 use Druidvav\AuthBundle\Recovery\SignedAccountLinkResponseListener;
+use Druidvav\AuthBundle\Registration\RegistrationService;
 use Druidvav\AuthBundle\Repository\UserOAuthRepository;
 use Druidvav\AuthBundle\Routing\AuthRouteLoader;
 use Druidvav\AuthBundle\Security\LoginSuccessHandler;
@@ -99,6 +103,8 @@ check(!$default->hasDefinition(UserOAuthService::class), 'OAuth account service 
 
 check(!$default->hasDefinition(AccountRecovery::class), 'Recovery service was registered without recovery configuration.');
 check(!$default->hasDefinition(RecoveryController::class), 'Recovery controller was registered without recovery configuration.');
+check(!$default->hasDefinition(RegistrationService::class), 'Registration service was registered without web configuration.');
+check(!$default->hasDefinition(RegistrationController::class), 'Registration controller was registered without web configuration.');
 check(!$default->hasDefinition(RecoveryLimiter::class), 'Recovery limiter was registered without recovery configuration.');
 
 check(!$default->hasDefinition(SignedAccountLinkResponseListener::class), 'Signed link listener was registered without recovery configuration.');
@@ -136,7 +142,8 @@ $webConfig = $providerConfig + [
 $recovery = loadConfig($webConfig);
 $routeLoader = $recovery->getDefinition(AuthRouteLoader::class);
 check($routeLoader->hasTag('routing.route_loader'), 'Auth route loader is not available to Symfony service routing.');
-check($routeLoader->getArguments() === [false], 'Auth route loader received incorrect OAuth setting for password login.');
+check($routeLoader->getArguments() === [false, false], 'Auth route loader received incorrect defaults for password login.');
+check(!$recovery->hasDefinition(AccountDeletionController::class), 'Account deletion controller was registered while disabled.');
 check(!$recovery->hasDefinition(OAuthController::class), 'OAuth controller was registered without OAuth configuration.');
 $loginController = $recovery->getDefinition(LoginController::class);
 check($loginController->isAutowired() && $loginController->hasTag('controller.service_arguments') && $loginController->hasTag('container.service_subscriber'), 'Login controller service tags are incomplete.');
@@ -153,7 +160,7 @@ checkReference($sharedLocks->getArgument(0), 'app.memcached');
 $lockFactory = $recovery->getDefinition('dv_auth.lock_factory');
 check($lockFactory->getClass() === LockFactory::class, 'Authentication lock factory definition is invalid.');
 checkReference($lockFactory->getArgument(0), 'dv_auth.lock_store');
-$storage = $recovery->getDefinition('dv_auth.recovery.limiter_storage');
+$storage = $recovery->getDefinition('dv_auth.limiter_storage');
 check($storage->getClass() === CacheStorage::class, 'Recovery limiter state does not use Symfony cache.');
 checkReference($storage->getArgument(0), 'dv_auth.recovery.cache');
 $recoveryLimiter = $recovery->getDefinition(RecoveryLimiter::class);
@@ -172,7 +179,7 @@ foreach ([
         'limit' => $limit,
         'interval' => $interval,
     ], 'A recovery rate limiter has incorrect defaults.');
-    checkReference($definition->getArgument(1), 'dv_auth.recovery.limiter_storage');
+    checkReference($definition->getArgument(1), 'dv_auth.limiter_storage');
     checkReference($definition->getArgument(2), 'dv_auth.lock_factory');
 }
 $accountRecovery = $recovery->getDefinition(AccountRecovery::class);
@@ -184,6 +191,23 @@ $recoveryController = $recovery->getDefinition(RecoveryController::class);
 check($recoveryController->isAutowired() && $recoveryController->hasTag('controller.service_arguments') && $recoveryController->hasTag('container.service_subscriber'), 'Recovery controller service tags are incomplete.');
 check($recoveryController->getArgument('$successRoute') === 'homepage', 'Recovery success route was ignored.');
 check($recoveryController->getArgument('$accountRoute') === 'user-account', 'Recovery default account route was ignored.');
+
+$registrationController = $recovery->getDefinition(RegistrationController::class);
+check($registrationController->isAutowired() && $registrationController->hasTag('controller.service_arguments') && $registrationController->hasTag('container.service_subscriber'), 'Registration controller service tags are incomplete.');
+check($registrationController->getArgument('$userClass') === TestUser::class && $registrationController->getArgument('$successRoute') === 'homepage', 'Registration controller did not receive the user class or success route.');
+checkReference($registrationController->getArgument('$registrationLimiter'), 'dv_auth.registration.limiter');
+check($recovery->getDefinition(RegistrationForm::class)->hasTag('form.type'), 'Registration form is not registered with Symfony Form.');
+checkReference($recovery->getDefinition(RegistrationService::class)->getArgument('$repository'), 'app.user_repository');
+$registrationLimiter = $recovery->getDefinition('dv_auth.registration.limiter');
+check($registrationLimiter->getClass() === RateLimiterFactory::class, 'Registration does not use the Symfony rate limiter.');
+check($registrationLimiter->getArgument(0) === [
+    'id' => 'dv_auth.registration',
+    'policy' => 'fixed_window',
+    'limit' => 5,
+    'interval' => '3600 seconds',
+], 'Registration rate limiter has incorrect defaults.');
+checkReference($registrationLimiter->getArgument(1), 'dv_auth.limiter_storage');
+checkReference($registrationLimiter->getArgument(2), 'dv_auth.lock_factory');
 
 $csrfContainer = new ContainerBuilder();
 $csrfContainer->setParameter('kernel.environment', 'test');
@@ -231,19 +255,24 @@ $customConfig = array_diff_key($webConfig, ['memcached_service' => true]) + [
     'cache_pool' => 'app.auth_cache',
     'lock_factory' => 'app.auth_locks',
     'recovery' => ['reset_ip' => ['limit' => 3, 'interval' => 90]],
+    'registration' => ['limit' => 7, 'interval' => 1800],
 ];
 $customRecovery = loadConfig($customConfig);
-checkReference($customRecovery->getDefinition('dv_auth.recovery.limiter_storage')->getArgument(0), 'app.auth_cache');
+checkReference($customRecovery->getDefinition('dv_auth.limiter_storage')->getArgument(0), 'app.auth_cache');
 $customResetIp = $customRecovery->getDefinition('dv_auth.recovery.reset_ip');
 checkReference($customResetIp->getArgument(2), 'app.auth_locks');
 check($customResetIp->getArgument(0)['limit'] === 3 && $customResetIp->getArgument(0)['interval'] === '90 seconds', 'Custom reset IP limiter configuration was ignored.');
+
+$customRegistration = $customRecovery->getDefinition('dv_auth.registration.limiter');
+check($customRegistration->getArgument(0)['limit'] === 7 && $customRegistration->getArgument(0)['interval'] === '1800 seconds', 'Custom registration rate limit was ignored.');
+checkReference($customRegistration->getArgument(2), 'app.auth_locks');
 
 $controllerConfig = ['entity_class' => 'Example\\Entity\\UserOAuth'];
 $controllerContainer = loadConfig($webConfig + [
     'account_route' => 'profile',
     'oauth' => $controllerConfig + ['continuation' => 'app.oauth_continuation'],
 ]);
-check($controllerContainer->getDefinition(AuthRouteLoader::class)->getArguments() === [true], 'Auth route loader did not receive the enabled OAuth setting.');
+check($controllerContainer->getDefinition(AuthRouteLoader::class)->getArguments() === [true, false], 'Auth route loader did not receive the enabled OAuth setting.');
 checkReference($controllerContainer->getDefinition(LoginController::class)->getArgument('$oauthServiceLocator'), 'dv.oauth.service_locator');
 check($controllerContainer->getDefinition(RecoveryController::class)->getArgument('$accountRoute') === 'profile', 'Recovery account route was ignored.');
 $pool = $controllerContainer->getDefinition('dv_auth.oauth.state_cache');
@@ -302,12 +331,20 @@ $enabled = loadConfig($providerConfig + [
     'account_deletion' => true,
 ]);
 checkReference($enabled->getDefinition(ProgrammaticLogin::class)->getArgument('$userChecker'), UserChecker::class);
+check(!$enabled->hasDefinition(AccountDeletionController::class), 'Account deletion controller was registered without web configuration.');
 check($enabled->getParameter('dv_auth.account_deletion') === true, 'Account deletion configuration was ignored.');
 $command = $enabled->getDefinition(DeleteDueAccountsCommand::class);
 check($command->isAutowired() && $command->isAutoconfigured(), 'Cleanup command wiring is incomplete.');
 $deletion = $enabled->getDefinition(AccountDeletion::class);
 check($deletion->getArgument(0) === true, 'Enabled account deletion service received the wrong flag.');
 checkReference($deletion->getArgument(1), 'app.user_repository');
+
+$deletionWeb = loadConfig($webConfig + ['account_deletion' => true, 'account_route' => 'profile']);
+check($deletionWeb->getDefinition(AuthRouteLoader::class)->getArguments() === [false, true], 'Auth route loader did not receive the enabled deletion setting.');
+$deletionController = $deletionWeb->getDefinition(AccountDeletionController::class);
+check($deletionController->isAutowired() && $deletionController->hasTag('controller.service_arguments') && $deletionController->hasTag('container.service_subscriber'), 'Account deletion controller service tags are incomplete.');
+check($deletionController->getArgument('$accountRoute') === 'profile', 'Account deletion did not receive the configured account route.');
+check(loadConfig($webConfig + ['account_deletion' => true])->getDefinition(AccountDeletionController::class)->getArgument('$accountRoute') === 'user-account', 'Account deletion default account route was ignored.');
 
 foreach ([
     ['user_class' => TestUser::class],
@@ -318,6 +355,9 @@ foreach ([
     array_replace($webConfig, ['memcached_service' => '  ']),
     $webConfig + ['cache_pool' => 'app.auth_cache', 'lock_factory' => 'app.auth_locks'],
     $webConfig + ['recovery' => ['enabled' => false]],
+    $webConfig + ['registration' => ['limit' => 0]],
+    $webConfig + ['registration' => ['interval' => 0]],
+    $providerConfig + ['registration' => ['limit' => 5]],
     $webConfig + ['recovery' => ['resend' => ['limit' => 0]]],
     $webConfig + ['recovery' => ['reset_email' => ['interval' => 0]]],
     $webConfig + ['oauth' => []],

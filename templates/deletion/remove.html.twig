@@ -1,0 +1,25 @@
+{% extends 'skeleton.twig' %}
+
+{% block body %}
+    <div class="container py-5">
+        <h1 class="mb-4">{{ 'page_remove.title'|trans([], 'auth') }}</h1>
+        <p class="mb-4">
+            {{ 'page_remove.body'|trans([], 'auth') }}
+        </p>
+        <div>
+            {% if app.user.awaitsDeletionAt %}
+                <form method="post">
+                    <input type="hidden" name="action" value="cancel">
+                    <input type="hidden" name="_token" value="{{ csrf_token('account-deletion-cancel') }}">
+                    <button type="submit" class="btn btn-success">{{ 'page_remove.btn_cancel'|trans([], 'auth') }}</button>
+                </form>
+            {% else %}
+                <form method="post">
+                    <input type="hidden" name="action" value="schedule">
+                    <input type="hidden" name="_token" value="{{ csrf_token('account-deletion-schedule') }}">
+                    <button type="submit" class="btn btn-danger">{{ 'page_remove.btn_remove'|trans([], 'auth') }}</button>
+                </form>
+            {% endif %}
+        </div>
+    </div>
+{% endblock %}

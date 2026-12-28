@@ -1,0 +1,38 @@
+{% extends "skeleton.twig" %}
+
+{% block bodyArgs %}class="page-login"{% endblock %}
+
+{% block body %}
+    <div class="container">
+        <div class="login-block">
+            <div class="title">
+                {% if result == 'success' %}
+                    <h1>{{ 'page_register_result.title_success'|trans([], 'auth') }}</h1>
+                    <p>
+                        {{ 'page_register_result.success_body_1'|trans([], 'auth') }}
+                    </p>
+                    <p>
+                        {{ 'page_register_result.success_body_2'|trans([], 'auth') }}
+                    </p>
+                {% elseif result == 'fail-mail' %}
+                    <h1>{{ 'page_register_result.title_noemail'|trans([], 'auth') }}</h1>
+                    <p>
+                        {{ 'page_register_result.success_body_1'|trans([], 'auth') }}
+                    </p>
+                    <p>
+                        {{ 'page_register_result.noemail_body_2'|trans([], 'auth') }}
+                    </p>
+                {% elseif result == 'fail' %}
+                    <h1>{{ 'page_register_result.title_error'|trans([], 'auth') }}</h1>
+                    <p>
+                        {{ 'page_register_result.error_body'|trans([], 'auth') }}
+                    </p>
+                {% endif %}
+            </div>
+
+            <div class="links">
+                <a href="{{ path(success_route) }}">{{ 'action.continue'|trans([], 'auth') }}</a>
+            </div>
+        </div>
+    </div>
+{% endblock %}

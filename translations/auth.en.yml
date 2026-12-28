@@ -15,6 +15,7 @@ page_oauth_link:
   error_email_not_verified: "Sign in with your existing method, then connect the provider from your profile."
 
 fields:
+  full_name: Full name
   email: Email address
   password_new: New password
   password_repeat: (repeat)
@@ -25,6 +26,7 @@ message:
     Your email address hasn’t been confirmed. Check your inbox or %link_start%request a new confirmation email%link_end%.
 
 action:
+  continue: Continue
   to_website: Index page
   login: Sign in
   login_google: Sign in with Google
@@ -38,6 +40,27 @@ page_login:
   security_check_title: Enter password
   security_check_desc: You entering secure area of our website, you need to enter your password again.
   remember_me: Remember me
+
+page_register:
+  page_title: New account
+  error_email_already_registered: User already registered
+  error_too_many_attempts: Too many registration attempts. Please, try again later.
+
+page_register_result:
+  page_title_success: Your account was created
+  page_title_error: Sign up error
+  title_success: Success!
+  title_noemail: Success, but we cannot send you e-mail right now
+  title_error: Sign up failed
+  success_body_1: You have successfully registered on our website!
+  success_body_2: >
+    We have send a registration notification to your e-mail, please, check if you have received it.
+    If you don't have it in your Inbox or Spam folders, please, contact our support team since you
+    won't be able to receive our postal notifications.
+  noemail_body_2: >
+    Unfortunately we couldn't send you a registration confirmation e-mail. We have already received an error notification
+    and will try to fix it as soon as possible.
+  error_body: Unfortunately, registration failed. We have already received an error notification and will try to fix it as soon as possible.
 
 page_password_reset:
   page_title: Password reset
@@ -66,3 +89,14 @@ page_confirm:
 page_message:
   success_title: Success!
   error_title: Error!
+
+page_remove:
+  title: Delete your account
+  body: >
+    You can request your account to be deleted. Your account will be completely and automatically deleted
+    in 7 days after you have placed your requested. You can cancel your request at any time till then,
+    but we will not be able to recover your account after it's permanently deleted.
+  btn_remove: Delete account
+  btn_cancel: Cancel account deletion
+  message_scheduled: Your account is about to be deleted and will be removed in 7 days.
+  message_canceled: Your account is not longer in line to be deleted.

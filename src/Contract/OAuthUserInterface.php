@@ -2,11 +2,6 @@
 
 namespace Druidvav\AuthBundle\Contract;
 
-interface OAuthUserInterface extends AuthUserInterface
+interface OAuthUserInterface extends RegistrationUserInterface
 {
-    public function setLocale(string $locale): self;
-
-    public function getFullName(): string;
-
-    public function setFullName(string $fullName): self;
 }

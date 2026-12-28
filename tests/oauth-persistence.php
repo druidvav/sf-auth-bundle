@@ -3,6 +3,7 @@
 namespace Druidvav\AuthBundle\Tests;
 
 use Doctrine\ORM\NonUniqueResultException;
+use Druidvav\AuthBundle\Contract\LocaleAwareUserInterface;
 use Druidvav\AuthBundle\Contract\OAuthUserInterface;
 use Druidvav\AuthBundle\Email\AccountEmailFactory;
 use Druidvav\AuthBundle\Email\AccountLinkSigner;
@@ -30,20 +31,7 @@ class PersistenceTestUser extends TestUser implements OAuthUserInterface
 {
     public ?int $id = null;
     public ?string $password = null;
-    private string $locale = 'en';
     private string $fullName = '';
-
-    public function getLocale(): string
-    {
-        return $this->locale;
-    }
-
-    public function setLocale(string $locale): self
-    {
-        $this->locale = $locale;
-
-        return $this;
-    }
 
     public function getFullName(): string
     {
@@ -58,11 +46,29 @@ class PersistenceTestUser extends TestUser implements OAuthUserInterface
     }
 }
 
+final class LocaleAwarePersistenceTestUser extends PersistenceTestUser implements LocaleAwareUserInterface
+{
+    private string $locale = 'en';
+
+    public function getLocale(): string
+    {
+        return $this->locale;
+    }
+
+    public function setLocale(string $locale): self
+    {
+        $this->locale = $locale;
+
+        return $this;
+    }
+}
+
 $repository = new class extends UserOAuthRepository {
     public ?OAuthUserInterface $user = null;
     public ?AbstractUserOAuth $link = null;
     public array $removed = [];
     public bool $failRegistration = false;
+    public bool $mutableLocale = true;
     public bool $ambiguousIdentity = false;
 
     public function __construct()
@@ -71,7 +77,7 @@ $repository = new class extends UserOAuthRepository {
 
     public function createUser(): OAuthUserInterface
     {
-        return new PersistenceTestUser();
+        return $this->mutableLocale ? new LocaleAwarePersistenceTestUser() : new PersistenceTestUser();
     }
 
     public function createLink(OAuthUserInterface $user): AbstractUserOAuth
@@ -119,6 +125,7 @@ $repository = new class extends UserOAuthRepository {
         }
 
         check($link->getUser() === $user, 'Registration did not associate the new account with its first link.');
+        check($user->getLocale() === ($this->mutableLocale ? 'hy' : 'en'), 'OAuth changed a fixed locale or saved before setting the mutable locale.');
         $user->id = 15;
         $this->user = $user;
         $this->link = $link;
@@ -200,5 +207,11 @@ expectException(OAuthLinkedToAnotherUserException::class, fn () => $service->fin
 
 check(!$service->removeLink($user, 'invalid-id') && $repository->removed === [], 'Invalid unlink ID reached persistence.');
 check($service->removeLink($user, '7') && $repository->removed === [[$user, 7]], 'Valid unlink did not reach persistence.');
+
+$repository->mutableLocale = false;
+$fixedUser = $register($service, 'fixed@example.com');
+check($fixedUser->getLocale() === 'en', 'OAuth registration changed the fixed account locale.');
+check($registered === [$user, $fixedUser], 'OAuth registration did not dispatch the fixed-locale account event.');
+check($message->sent === 2 && $message->getTo() === $fixedUser->getEmail() && $message->getTemplate() === 'user-registration/hy', 'OAuth email did not use the supplied locale for a fixed-locale account.');
 
 echo "OAuth persistence checks passed.\n";

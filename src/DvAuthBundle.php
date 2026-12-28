@@ -3,14 +3,17 @@
 namespace Druidvav\AuthBundle;
 
 use Druidvav\AuthBundle\Command\DeleteDueAccountsCommand;
+use Druidvav\AuthBundle\Controller\AccountDeletionController;
 use Druidvav\AuthBundle\Controller\LoginController;
 use Druidvav\AuthBundle\Controller\OAuthController;
 use Druidvav\AuthBundle\Controller\RecoveryController;
+use Druidvav\AuthBundle\Controller\RegistrationController;
 use Druidvav\AuthBundle\Deletion\AccountDeletion;
 use Druidvav\AuthBundle\Email\AccountEmailFactory;
 use Druidvav\AuthBundle\Email\AccountLinkSigner;
 use Druidvav\AuthBundle\Email\AuthMailer;
 use Druidvav\AuthBundle\Email\EmailContext;
+use Druidvav\AuthBundle\Form\RegistrationForm;
 use Druidvav\AuthBundle\OAuth\OAuthAccountResolver;
 use Druidvav\AuthBundle\OAuth\OAuthBrowserState;
 use Druidvav\AuthBundle\OAuth\OAuthLogin;
@@ -19,6 +22,7 @@ use Druidvav\AuthBundle\OAuth\UserOAuthService;
 use Druidvav\AuthBundle\Recovery\AccountRecovery;
 use Druidvav\AuthBundle\Recovery\RecoveryLimiter;
 use Druidvav\AuthBundle\Recovery\SignedAccountLinkResponseListener;
+use Druidvav\AuthBundle\Registration\RegistrationService;
 use Druidvav\AuthBundle\Repository\UserOAuthRepository;
 use Druidvav\AuthBundle\Routing\AuthRouteLoader;
 use Druidvav\AuthBundle\Security\LoginSuccessHandler;
@@ -45,6 +49,8 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 
 final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
 {
+    private const array REGISTRATION_LIMIT = ['limit' => 5, 'interval' => 3600];
+
     private const array RECOVERY_LIMITS = [
         'reset_ip' => ['limit' => 2, 'interval' => 600],
         'reset_email' => ['limit' => 2, 'interval' => 600],
@@ -72,7 +78,7 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
                     return !isset($config['user_repository'], $config['firewall'], $config['email']);
                 }
 
-                return isset($config['oauth']) || isset($config['recovery'])
+                return isset($config['oauth']) || isset($config['recovery']) || isset($config['registration'])
                     || isset($config['account_route']) || isset($config['memcached_service'])
                     || isset($config['cache_pool']) || isset($config['lock_factory']);
             })
@@ -109,6 +115,10 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
             ->info('Password reset link lifetime in seconds.')
             ->min(1)
             ->defaultValue(AccountLinkSigner::DEFAULT_RESTORE_LIFETIME);
+
+        $registration = $children->arrayNode('registration')->children();
+        $registration->integerNode('limit')->min(1)->defaultValue(self::REGISTRATION_LIMIT['limit']);
+        $registration->integerNode('interval')->info('Fixed window duration in seconds.')->min(1)->defaultValue(self::REGISTRATION_LIMIT['interval']);
 
         $recovery = $children->arrayNode('recovery')->children();
         foreach (self::RECOVERY_LIMITS as $name => $defaults) {
@@ -292,7 +302,7 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
     private function registerWebAuth(ServicesConfigurator $services, array $config): void
     {
         $services->set(AuthRouteLoader::class)
-            ->args([isset($config['oauth'])])
+            ->args([isset($config['oauth']), $config['account_deletion']])
             ->tag('routing.route_loader');
         $services->set(LoginTarget::class)->args([
             '$firewallName' => $config['firewall'],
@@ -308,6 +318,13 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
                 '$oauthServiceLocator' => isset($config['oauth']) ? service('dv.oauth.service_locator') : null,
             ]);
 
+        if ($config['account_deletion']) {
+            $services->set(AccountDeletionController::class)->autowire()
+                ->tag('controller.service_arguments')
+                ->tag('container.service_subscriber')
+                ->arg('$accountRoute', $config['account_route'] ?? 'user-account');
+        }
+
         $lockFactory = $config['lock_factory'];
         if ($config['memcached_service'] !== null) {
             $lockFactory = 'dv_auth.lock_factory';
@@ -317,7 +334,12 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
                 ->args([service('dv_auth.lock_store')]);
         }
 
+        $cachePool = $this->registerCachePool($services, $config, 'dv_auth.recovery.cache');
+        $services->set('dv_auth.limiter_storage', CacheStorage::class)
+            ->args([service($cachePool)]);
+
         $this->registerRecovery($services, $config, $lockFactory);
+        $this->registerRegistration($services, $config, $lockFactory);
         if (isset($config['oauth'])) {
             $this->registerOAuth($services, $config, $lockFactory);
         }
@@ -325,10 +347,6 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
 
     private function registerRecovery(ServicesConfigurator $services, array $config, string $lockFactory): void
     {
-        $cachePool = $this->registerCachePool($services, $config, 'dv_auth.recovery.cache');
-
-        $services->set('dv_auth.recovery.limiter_storage', CacheStorage::class)
-            ->args([service($cachePool)]);
         foreach (self::RECOVERY_LIMITS as $name => $defaults) {
             $limit = $config['recovery'][$name] ?? $defaults;
             $id = 'dv_auth.recovery.' . $name;
@@ -339,7 +357,7 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
                     'limit' => $limit['limit'],
                     'interval' => $limit['interval'] . ' seconds',
                 ],
-                service('dv_auth.recovery.limiter_storage'),
+                service('dv_auth.limiter_storage'),
                 service($lockFactory),
             ]);
         }
@@ -359,6 +377,34 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
                 '$successRoute' => $config['success_route'],
                 '$accountRoute' => $config['account_route'] ?? 'user-account',
                 '$pageMetadata' => service('page_metadata')->nullOnInvalid(),
+            ]);
+    }
+
+    private function registerRegistration(ServicesConfigurator $services, array $config, string $lockFactory): void
+    {
+        $limit = $config['registration'] ?? self::REGISTRATION_LIMIT;
+        $services->set('dv_auth.registration.limiter', RateLimiterFactory::class)->args([
+            [
+                'id' => 'dv_auth.registration',
+                'policy' => 'fixed_window',
+                'limit' => $limit['limit'],
+                'interval' => $limit['interval'] . ' seconds',
+            ],
+            service('dv_auth.limiter_storage'),
+            service($lockFactory),
+        ]);
+        $services->set(RegistrationService::class)->autowire()
+            ->arg('$repository', service($config['user_repository']));
+        $services->set(RegistrationForm::class)->autowire()
+            ->tag('form.type');
+        $services->set(RegistrationController::class)->autowire()
+            ->tag('controller.service_arguments')
+            ->tag('container.service_subscriber')
+            ->args([
+                '$userClass' => $config['user_class'],
+                '$successRoute' => $config['success_route'],
+                '$pageMetadata' => service('page_metadata')->nullOnInvalid(),
+                '$registrationLimiter' => service('dv_auth.registration.limiter'),
             ]);
     }
 
