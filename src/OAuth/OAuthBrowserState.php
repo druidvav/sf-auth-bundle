@@ -16,9 +16,10 @@ final readonly class OAuthBrowserState
         string $provider,
         ?int $userId = null,
         #[\SensitiveParameter] ?string $requestToken = null,
+        #[\SensitiveParameter] ?string $targetPath = null,
     ): OAuthChallenge {
         $secret = bin2hex(random_bytes(32));
-        $state = $this->states->issue($provider, $secret, $userId, $requestToken);
+        $state = $this->states->issue($provider, $secret, $userId, $requestToken, $targetPath);
 
         return $this->challenge($state, $secret, time() + OAuthStateStore::TTL);
     }

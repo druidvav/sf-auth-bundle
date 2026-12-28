@@ -14,6 +14,7 @@ use Druidvav\AuthBundle\Exception\OAuthLinkedToAnotherUserException;
 use Druidvav\AuthBundle\OAuth\OAuthBrowserState;
 use Druidvav\AuthBundle\OAuth\OAuthLogin;
 use Druidvav\AuthBundle\OAuth\OAuthState;
+use Druidvav\AuthBundle\Security\LoginTarget;
 use Druidvav\AuthBundle\Security\ProgrammaticLogin;
 use Druidvav\SimpleOauthBundle\Exception\ServiceNotFoundException;
 use Druidvav\SimpleOauthBundle\Service\OAuthService;
@@ -30,13 +31,10 @@ use Symfony\Component\Security\Core\Exception\AuthenticationException;
 use Symfony\Component\Security\Core\Exception\UserNotFoundException;
 use Symfony\Component\Security\Http\Attribute\IsCsrfTokenValid;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
-use Symfony\Component\Security\Http\Util\TargetPathTrait;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 class OAuthController extends AbstractController
 {
-    use TargetPathTrait;
-
     private const array OAUTH_RESPONSE_HEADERS = ['Cache-Control' => 'no-store', 'Referrer-Policy' => 'no-referrer'];
 
     public function __construct(
@@ -48,7 +46,7 @@ class OAuthController extends AbstractController
         private readonly ProgrammaticLogin $programmaticLogin,
         private readonly TranslatorInterface $translator,
         private readonly LoggerInterface $logger,
-        private readonly string $firewallName,
+        private readonly LoginTarget $loginTarget,
         private readonly string $successRoute,
         private readonly string $loginRoute = 'user-login',
         private readonly string $accountRoute = 'user-account',
@@ -59,10 +57,15 @@ class OAuthController extends AbstractController
     #[Route(path: '/oauth/{service}', name: 'user-oauth-redirect', requirements: ['service' => 'google|apple'], methods: ['GET'])]
     public function oauthRedirect(string $service, Request $request): RedirectResponse
     {
-        $targetPath = $this->getTargetPath($request->getSession(), $this->firewallName);
+        $this->loginTarget->remember($request);
+        $targetPath = $this->loginTarget->peek($request);
         $requestToken = $targetPath ? $this->continuation?->getRequestToken($targetPath) : null;
 
-        return $this->startOAuth($service, requestToken: $requestToken);
+        return $this->startOAuth(
+            $service,
+            requestToken: $requestToken,
+            targetPath: null === $requestToken ? $targetPath : null,
+        );
     }
 
     #[Route(path: '/oauth/{service}/link', name: 'user-oauth-link', requirements: ['service' => 'google|apple'], methods: ['POST'])]
@@ -78,8 +81,12 @@ class OAuthController extends AbstractController
         return $this->startOAuth($service, userId: $user->getId());
     }
 
-    private function startOAuth(string $provider, ?int $userId = null, ?string $requestToken = null): RedirectResponse
-    {
+    private function startOAuth(
+        string $provider,
+        ?int $userId = null,
+        ?string $requestToken = null,
+        ?string $targetPath = null,
+    ): RedirectResponse {
         try {
             $service = $this->oauthService->getService($provider);
         } catch (ServiceNotFoundException) {
@@ -87,7 +94,7 @@ class OAuthController extends AbstractController
         }
 
         try {
-            $challenge = $this->oauthBrowserState->issue($provider, $userId, $requestToken);
+            $challenge = $this->oauthBrowserState->issue($provider, $userId, $requestToken, $targetPath);
         } catch (Exception $exception) {
             $this->logger->error('Could not issue OAuth state.', ['exception' => $exception]);
             return $this->oauthFailure($service->getTitle(), 'error_start', null === $userId ? $this->loginRoute : $this->accountRoute);
@@ -247,14 +254,17 @@ class OAuthController extends AbstractController
             return $this->oauthFailure($title, 'error_no_user', flash: $flash);
         }
 
-        $session = $request->getSession();
-        $targetPath = $this->getTargetPath($session, $this->firewallName);
-        $this->removeTargetPath($session, $this->firewallName);
+        $sessionTarget = $this->loginTarget->consume($request);
+        $targetPath = $this->loginTarget->validate($request, $oauthState->targetPath) ?? $sessionTarget;
         if ($this->continuation !== null) {
-            $targetPath = $this->continuation->getTargetPath($request, $targetPath, $requestToken);
+            $targetPath = $this->loginTarget->validate(
+                $request,
+                $this->continuation->getTargetPath($request, $targetPath, $requestToken),
+                allowAbsolute: true,
+            );
         }
 
-        return new RedirectResponse($targetPath ?: $this->generateUrl($this->successRoute), headers: self::OAUTH_RESPONSE_HEADERS);
+        return new RedirectResponse($targetPath ?? $this->generateUrl($this->successRoute), headers: self::OAUTH_RESPONSE_HEADERS);
     }
 
     private function oauthFailure(string $service, ?string $reason = null, ?string $route = null, bool $flash = true): RedirectResponse

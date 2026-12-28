@@ -3,7 +3,15 @@
 namespace Druidvav\AuthBundle\Tests;
 
 use Druidvav\AuthBundle\Contract\AuthUserInterface;
+use Druidvav\AuthBundle\Routing\AuthRouteLoader;
 use RuntimeException;
+use Symfony\Bundle\FrameworkBundle\Routing\AttributeRouteControllerLoader;
+use Symfony\Component\Config\FileLocator;
+use Symfony\Component\Config\Loader\LoaderResolver;
+use Symfony\Component\DependencyInjection\Container;
+use Symfony\Component\Routing\Loader\ContainerLoader;
+use Symfony\Component\Routing\Loader\PhpFileLoader;
+use Symfony\Component\Routing\RouteCollection;
 
 require $argv[1] ?? dirname(__DIR__) . '/vendor/autoload.php';
 
@@ -111,4 +119,14 @@ function expectException(string $exception, callable $action, string $message): 
     }
 
     throw new RuntimeException($message);
+}
+
+function loadAuthRoutes(bool $oauth = false): RouteCollection
+{
+    $container = new Container();
+    $container->set(AuthRouteLoader::class, new AuthRouteLoader($oauth));
+    $loader = new PhpFileLoader(new FileLocator(dirname(__DIR__) . '/config'));
+    new LoaderResolver([$loader, new ContainerLoader($container), new AttributeRouteControllerLoader()]);
+
+    return $loader->load('routes.php');
 }

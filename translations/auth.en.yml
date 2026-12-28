@@ -13,3 +13,56 @@ page_oauth_link:
   error_invalid_state: "The request has expired or is invalid. Please start again."
   error_start: "Please try again in a moment."
   error_email_not_verified: "Sign in with your existing method, then connect the provider from your profile."
+
+fields:
+  email: Email address
+  password_new: New password
+  password_repeat: (repeat)
+  password: Password
+
+message:
+  email_unconfirmed: >
+    Your email address hasn’t been confirmed. Check your inbox or %link_start%request a new confirmation email%link_end%.
+
+action:
+  to_website: Index page
+  login: Sign in
+  login_google: Sign in with Google
+  login_apple: Sign in with Apple
+  register: Create new account
+  reset_password: Forgot password?
+  switch_account: Sign in with another account
+
+page_login:
+  page_title: Sign in
+  security_check_title: Enter password
+  security_check_desc: You entering secure area of our website, you need to enter your password again.
+  remember_me: Remember me
+
+page_password_reset:
+  page_title: Password reset
+  description: Enter your email address and we’ll send you a link to reset your password
+  submit: Request password reset
+  message_success: If an account associated with this email address can be recovered, we’ll send password reset instructions.
+  error_too_many_attempts: Too many password reset requests. Please, try again later.
+
+page_password_set:
+  page_title: Password reset
+  description: Now you can set new password for your account. Try to remember it this time :)
+  submit: Save new password
+  message_success: Your password was changed successfully, now you can sign in.
+  error_internal: Internal server error occurred while trying to save your password. Please, try again later.
+  error_invalid_code: This password reset link is invalid. Please request a new one.
+
+page_confirm:
+  page_title: Confirm email address
+  resend: Resend activation code
+  message_sent: We've sent message with activation instructions to "%email%".
+  message_success: Your email address was confirmed successfully. Thank you!
+  error_too_many_attempts: Too many activation attempts. Try again tomorrow.
+  error_invalid_code: This email confirmation link is invalid. If your email is still unconfirmed, request a new link.
+  error_internal: Internal server error occurred while trying to confirm your email address. Please, try again later.
+
+page_message:
+  success_title: Success!
+  error_title: Error!

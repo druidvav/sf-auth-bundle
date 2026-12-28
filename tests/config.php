@@ -3,7 +3,9 @@
 namespace Druidvav\AuthBundle\Tests;
 
 use Druidvav\AuthBundle\Command\DeleteDueAccountsCommand;
+use Druidvav\AuthBundle\Controller\LoginController;
 use Druidvav\AuthBundle\Controller\OAuthController;
+use Druidvav\AuthBundle\Controller\RecoveryController;
 use Druidvav\AuthBundle\Deletion\AccountDeletion;
 use Druidvav\AuthBundle\DvAuthBundle;
 use Druidvav\AuthBundle\Email\AccountEmailFactory;
@@ -14,16 +16,29 @@ use Druidvav\AuthBundle\OAuth\OAuthBrowserState;
 use Druidvav\AuthBundle\OAuth\OAuthLogin;
 use Druidvav\AuthBundle\OAuth\OAuthStateStore;
 use Druidvav\AuthBundle\OAuth\UserOAuthService;
+use Druidvav\AuthBundle\Recovery\AccountRecovery;
+use Druidvav\AuthBundle\Recovery\RecoveryLimiter;
+use Druidvav\AuthBundle\Recovery\SignedAccountLinkResponseListener;
 use Druidvav\AuthBundle\Repository\UserOAuthRepository;
+use Druidvav\AuthBundle\Routing\AuthRouteLoader;
+use Druidvav\AuthBundle\Security\LoginSuccessHandler;
+use Druidvav\AuthBundle\Security\LoginTarget;
 use Druidvav\AuthBundle\Security\ProgrammaticLogin;
 use Druidvav\AuthBundle\Security\UserChecker;
 use Druidvav\AuthBundle\Security\UserProvider;
+use Symfony\Bundle\FrameworkBundle\DependencyInjection\FrameworkExtension;
+use Symfony\Bundle\SecurityBundle\DependencyInjection\SecurityExtension;
+use Symfony\Bundle\SecurityBundle\DependencyInjection\Security\Factory\FormLoginFactory;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
+use Symfony\Component\Config\Definition\Processor;
 use Symfony\Component\DependencyInjection\ChildDefinition;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
+use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\MemcachedStore;
+use Symfony\Component\RateLimiter\RateLimiterFactory;
+use Symfony\Component\RateLimiter\Storage\CacheStorage;
 
 require __DIR__ . '/bootstrap.php';
 
@@ -42,6 +57,27 @@ function checkReference(mixed $argument, string $id): void
     check($argument instanceof Reference && (string) $argument === $id, sprintf('Expected reference to "%s".', $id));
 }
 
+function loadSecurityConfig(array $authConfig, array ...$securityConfigs): array
+{
+    $container = new ContainerBuilder();
+    $container->setParameter('kernel.environment', 'test');
+    $container->setParameter('kernel.build_dir', sys_get_temp_dir());
+    $container->setParameter('app.login_firewall', 'main');
+    $authExtension = (new DvAuthBundle())->getContainerExtension();
+    $securityExtension = new SecurityExtension();
+    $securityExtension->addAuthenticatorFactory(new FormLoginFactory());
+    $container->registerExtension($authExtension);
+    $container->registerExtension($securityExtension);
+    $container->loadFromExtension('dv_auth', $authConfig);
+    foreach ($securityConfigs as $config) {
+        $container->loadFromExtension('security', $config);
+    }
+    $authExtension->prepend($container);
+
+    $configs = $container->getParameterBag()->resolveValue($container->getExtensionConfig('security'));
+    return (new Processor())->processConfiguration($securityExtension->getConfiguration($configs, $container), $configs);
+}
+
 $default = loadConfig();
 check(!$default->hasDefinition(UserProvider::class), 'User provider was registered without user configuration.');
 check(!$default->hasDefinition(ProgrammaticLogin::class), 'Programmatic login was registered without a firewall.');
@@ -57,49 +93,19 @@ check($default->getDefinition(AccountEmailFactory::class)->getArgument('$emailCo
 check(!$default->hasDefinition(OAuthStateStore::class), 'OAuth state was registered without OAuth configuration.');
 check(!$default->hasDefinition(OAuthBrowserState::class), 'OAuth browser state was registered without OAuth configuration.');
 check(!$default->hasDefinition(OAuthAccountResolver::class), 'OAuth account resolver was registered without OAuth configuration.');
-check(!$default->hasAlias('dv_auth.oauth.lock_factory'), 'OAuth lock factory alias was registered without OAuth configuration.');
 check(!$default->hasDefinition(OAuthController::class), 'OAuth controller was registered without OAuth configuration.');
 check(!$default->hasDefinition(UserOAuthRepository::class), 'OAuth repository was registered without OAuth configuration.');
 check(!$default->hasDefinition(UserOAuthService::class), 'OAuth account service was registered without OAuth configuration.');
 
-$oauthConfig = [
-    'cache_pool' => 'app.oauth_state_cache',
-    'lock_factory' => 'app.oauth_lock_factory',
-];
-$oauth = loadConfig(['oauth' => $oauthConfig]);
-check((string) $oauth->getAlias('dv_auth.oauth.lock_factory') === $oauthConfig['lock_factory'], 'The OAuth lock factory alias targets the wrong service.');
-$stateStore = $oauth->getDefinition(OAuthStateStore::class);
-checkReference($stateStore->getArgument(0), $oauthConfig['cache_pool']);
-checkReference($stateStore->getArgument(1), 'dv_auth.oauth.lock_factory');
-checkReference($oauth->getDefinition(OAuthBrowserState::class)->getArgument(0), OAuthStateStore::class);
-checkReference($oauth->getDefinition(OAuthAccountResolver::class)->getArgument(0), 'dv_auth.oauth.lock_factory');
-check(!$oauth->hasDefinition(OAuthController::class), 'OAuth controller was registered without an entity class.');
-check(!$oauth->hasDefinition(UserOAuthRepository::class), 'OAuth repository was registered for state-only configuration.');
-check(!$oauth->hasDefinition(UserOAuthService::class), 'OAuth account service was registered for state-only configuration.');
+check(!$default->hasDefinition(AccountRecovery::class), 'Recovery service was registered without recovery configuration.');
+check(!$default->hasDefinition(RecoveryController::class), 'Recovery controller was registered without recovery configuration.');
+check(!$default->hasDefinition(RecoveryLimiter::class), 'Recovery limiter was registered without recovery configuration.');
 
-$memcached = loadConfig(['oauth' => ['memcached_service' => 'app.memcached']]);
-$pool = $memcached->getDefinition('dv_auth.oauth.state_cache');
-check($pool instanceof ChildDefinition && $pool->getParent() === 'cache.adapter.memcached', 'OAuth cache does not use the Memcached adapter.');
-check($pool->getTag('cache.pool') === [[
-    'provider' => 'app.memcached',
-    'default_lifetime' => OAuthStateStore::TTL,
-]], 'Memcached OAuth cache pool configuration is incomplete.');
-$lockStore = $memcached->getDefinition('dv_auth.oauth.lock_store');
-check($lockStore->getClass() === MemcachedStore::class, 'OAuth locks do not use the Memcached store.');
-checkReference($lockStore->getArgument(0), 'app.memcached');
-$lockFactory = $memcached->getDefinition('dv_auth.oauth.lock_factory');
-check($lockFactory->getClass() === LockFactory::class, 'OAuth lock factory definition is invalid.');
-checkReference($lockFactory->getArgument(0), 'dv_auth.oauth.lock_store');
-checkReference($memcached->getDefinition(OAuthStateStore::class)->getArgument(0), 'dv_auth.oauth.state_cache');
-checkReference($memcached->getDefinition(OAuthStateStore::class)->getArgument(1), 'dv_auth.oauth.lock_factory');
-checkReference($memcached->getDefinition(OAuthAccountResolver::class)->getArgument(0), 'dv_auth.oauth.lock_factory');
+check(!$default->hasDefinition(SignedAccountLinkResponseListener::class), 'Signed link listener was registered without recovery configuration.');
 
-foreach (array_keys($oauthConfig) as $field) {
-    $incomplete = $oauthConfig;
-    unset($incomplete[$field]);
-    expectException(InvalidConfigurationException::class, fn () => loadConfig(['oauth' => $incomplete]), 'Incomplete OAuth configuration was accepted.');
-    expectException(InvalidConfigurationException::class, fn () => loadConfig(['oauth' => array_replace($oauthConfig, [$field => '  '])]), 'Blank OAuth service ID was accepted.');
-}
+check(!$default->hasDefinition(AuthRouteLoader::class), 'Auth route loader was registered without web configuration.');
+check(!$default->hasDefinition(LoginController::class), 'Login controller was registered without web configuration.');
+check(!$default->hasDefinition(LoginSuccessHandler::class), 'Login success handler was registered without web configuration.');
 
 $emailConfig = [
     'project_name' => 'Example',
@@ -121,18 +127,136 @@ $providerConfig = [
     'user_class' => TestUser::class,
     'user_repository' => 'app.user_repository',
 ];
-$controllerConfig = [
-    'memcached_service' => 'app.memcached',
-    'entity_class' => 'Example\Entity\UserOAuth',
-    'success_route' => 'homepage',
-];
-$controllerContainer = loadConfig($providerConfig + [
+$webConfig = $providerConfig + [
     'firewall' => 'main',
-    'oauth' => $controllerConfig + [
-        'continuation' => 'app.oauth_continuation',
-        'account_route' => 'profile',
-    ],
+    'success_route' => 'homepage',
+    'memcached_service' => 'app.memcached',
+    'email' => $emailConfig,
+];
+$recovery = loadConfig($webConfig);
+$routeLoader = $recovery->getDefinition(AuthRouteLoader::class);
+check($routeLoader->hasTag('routing.route_loader'), 'Auth route loader is not available to Symfony service routing.');
+check($routeLoader->getArguments() === [false], 'Auth route loader received incorrect OAuth setting for password login.');
+check(!$recovery->hasDefinition(OAuthController::class), 'OAuth controller was registered without OAuth configuration.');
+$loginController = $recovery->getDefinition(LoginController::class);
+check($loginController->isAutowired() && $loginController->hasTag('controller.service_arguments') && $loginController->hasTag('container.service_subscriber'), 'Login controller service tags are incomplete.');
+check($loginController->getArgument('$successRoute') === 'homepage', 'Login success route was ignored.');
+check($loginController->getArgument('$oauthServiceLocator') === null, 'Password login received an OAuth service locator without OAuth configuration.');
+check($recovery->getDefinition(LoginTarget::class)->getArgument('$firewallName') === 'main', 'Login target firewall was ignored.');
+check($recovery->getDefinition(LoginSuccessHandler::class)->getArgument('$defaultSuccessRoute') === 'homepage', 'Login handler default success route was ignored.');
+$recoveryPool = $recovery->getDefinition('dv_auth.recovery.cache');
+check($recoveryPool instanceof ChildDefinition && $recoveryPool->getParent() === 'cache.adapter.memcached', 'Recovery cache does not use the Memcached adapter.');
+check($recoveryPool->getTag('cache.pool') === [['provider' => 'app.memcached']], 'Recovery cache pool uses the wrong provider.');
+$sharedLocks = $recovery->getDefinition('dv_auth.lock_store');
+check($sharedLocks->getClass() === MemcachedStore::class, 'Authentication locks do not use the Memcached store.');
+checkReference($sharedLocks->getArgument(0), 'app.memcached');
+$lockFactory = $recovery->getDefinition('dv_auth.lock_factory');
+check($lockFactory->getClass() === LockFactory::class, 'Authentication lock factory definition is invalid.');
+checkReference($lockFactory->getArgument(0), 'dv_auth.lock_store');
+$storage = $recovery->getDefinition('dv_auth.recovery.limiter_storage');
+check($storage->getClass() === CacheStorage::class, 'Recovery limiter state does not use Symfony cache.');
+checkReference($storage->getArgument(0), 'dv_auth.recovery.cache');
+$recoveryLimiter = $recovery->getDefinition(RecoveryLimiter::class);
+foreach ([
+    'reset_ip' => [0, 2, '600 seconds'],
+    'reset_email' => [1, 2, '600 seconds'],
+    'resend' => [2, 6, '86400 seconds'],
+] as $name => [$argument, $limit, $interval]) {
+    $id = 'dv_auth.recovery.' . $name;
+    checkReference($recoveryLimiter->getArgument($argument), $id);
+    $definition = $recovery->getDefinition($id);
+    check($definition->getClass() === RateLimiterFactory::class, 'A recovery rate limiter does not use the Symfony factory.');
+    check($definition->getArgument(0) === [
+        'id' => $id,
+        'policy' => 'fixed_window',
+        'limit' => $limit,
+        'interval' => $interval,
+    ], 'A recovery rate limiter has incorrect defaults.');
+    checkReference($definition->getArgument(1), 'dv_auth.recovery.limiter_storage');
+    checkReference($definition->getArgument(2), 'dv_auth.lock_factory');
+}
+$accountRecovery = $recovery->getDefinition(AccountRecovery::class);
+check($accountRecovery->isAutowired(), 'Recovery service is not autowired.');
+checkReference($accountRecovery->getArgument('$repository'), 'app.user_repository');
+$signedLinkListener = $recovery->getDefinition(SignedAccountLinkResponseListener::class);
+check($signedLinkListener->getTag('kernel.event_listener') === [['event' => KernelEvents::RESPONSE]], 'Signed link listener was not wired to the response event.');
+$recoveryController = $recovery->getDefinition(RecoveryController::class);
+check($recoveryController->isAutowired() && $recoveryController->hasTag('controller.service_arguments') && $recoveryController->hasTag('container.service_subscriber'), 'Recovery controller service tags are incomplete.');
+check($recoveryController->getArgument('$successRoute') === 'homepage', 'Recovery success route was ignored.');
+check($recoveryController->getArgument('$accountRoute') === 'user-account', 'Recovery default account route was ignored.');
+
+$csrfContainer = new ContainerBuilder();
+$csrfContainer->setParameter('kernel.environment', 'test');
+$csrfContainer->setParameter('kernel.build_dir', sys_get_temp_dir());
+$csrfContainer->registerExtension(new FrameworkExtension());
+$extension = (new DvAuthBundle())->getContainerExtension();
+$csrfContainer->registerExtension($extension);
+$csrfContainer->loadFromExtension('dv_auth', $webConfig);
+$extension->prepend($csrfContainer);
+check($csrfContainer->getExtensionConfig('framework')[0]['csrf_protection']['stateless_token_ids'] === ['user-confirm-resend'], 'Confirmation resend CSRF must be stateless without explicit recovery configuration.');
+
+$securityConfig = ['firewalls' => [
+    'dev' => ['security' => false, 'pattern' => '^/assets/'],
+    'other' => ['pattern' => '^/other/', 'user_checker' => 'app.other_checker'],
+    'main' => ['lazy' => true],
+]];
+$firewalls = loadSecurityConfig(array_replace($webConfig, ['firewall' => '%app.login_firewall%']), $securityConfig)['firewalls'];
+check(array_keys($firewalls) === ['dev', 'other', 'main'], 'Web configuration changed firewall order.');
+check(!$firewalls['dev']['security'] && $firewalls['dev']['pattern'] === '^/assets/', 'Web configuration changed the dev firewall.');
+check($firewalls['other']['user_checker'] === 'app.other_checker' && !isset($firewalls['other']['form_login']) && !isset($firewalls['other']['logout']), 'Web configuration changed an unselected firewall.');
+check($firewalls['main']['lazy'] && $firewalls['main']['user_checker'] === UserChecker::class, 'Web firewall did not retain its settings or receive the bundled user checker.');
+check($firewalls['main']['form_login']['login_path'] === 'user-login', 'Web firewall did not receive the login path.');
+check($firewalls['main']['form_login']['check_path'] === 'user-login-check', 'Web firewall did not receive the login check path.');
+check($firewalls['main']['form_login']['enable_csrf'], 'Web firewall did not enable login CSRF.');
+check($firewalls['main']['form_login']['success_handler'] === LoginSuccessHandler::class, 'Web firewall did not receive the login success handler.');
+check($firewalls['main']['logout']['path'] === 'user-logout' && $firewalls['main']['logout']['target'] === 'user-login', 'Web firewall did not receive logout routes.');
+
+$firewalls = loadSecurityConfig($webConfig, $securityConfig, ['firewalls' => ['main' => [
+    'user_checker' => 'app.user_checker',
+    'form_login' => ['success_handler' => 'app.login_success', 'enable_csrf' => false],
+    'logout' => ['target' => 'app_logged_out'],
+]]])['firewalls'];
+check($firewalls['main']['user_checker'] === 'app.user_checker', 'Explicit user checker was overwritten.');
+check($firewalls['main']['form_login']['success_handler'] === 'app.login_success' && !$firewalls['main']['form_login']['enable_csrf'], 'Explicit login settings were overwritten.');
+check($firewalls['main']['form_login']['check_path'] === 'user-login-check' && $firewalls['main']['logout']['path'] === 'user-logout', 'A partial override suppressed other web defaults.');
+check($firewalls['main']['logout']['target'] === 'app_logged_out', 'Explicit logout target was overwritten.');
+
+$firewalls = loadSecurityConfig($webConfig, $securityConfig, ['firewalls' => ['main' => ['form_login' => false, 'logout' => false]]])['firewalls'];
+check(!isset($firewalls['main']['form_login']) && !isset($firewalls['main']['logout']), 'Explicitly disabled authenticators were enabled.');
+$firewalls = loadSecurityConfig(['firewall' => 'main'], $securityConfig)['firewalls'];
+check($firewalls['main']['user_checker'] === 'security.user_checker' && !isset($firewalls['main']['form_login']) && !isset($firewalls['main']['logout']), 'Programmatic login configuration altered the web firewall.');
+expectException(InvalidConfigurationException::class, fn () => loadSecurityConfig(array_replace($webConfig, ['firewall' => 'missing']), $securityConfig), 'A missing named firewall was accepted.');
+
+$customConfig = array_diff_key($webConfig, ['memcached_service' => true]) + [
+    'cache_pool' => 'app.auth_cache',
+    'lock_factory' => 'app.auth_locks',
+    'recovery' => ['reset_ip' => ['limit' => 3, 'interval' => 90]],
+];
+$customRecovery = loadConfig($customConfig);
+checkReference($customRecovery->getDefinition('dv_auth.recovery.limiter_storage')->getArgument(0), 'app.auth_cache');
+$customResetIp = $customRecovery->getDefinition('dv_auth.recovery.reset_ip');
+checkReference($customResetIp->getArgument(2), 'app.auth_locks');
+check($customResetIp->getArgument(0)['limit'] === 3 && $customResetIp->getArgument(0)['interval'] === '90 seconds', 'Custom reset IP limiter configuration was ignored.');
+
+$controllerConfig = ['entity_class' => 'Example\\Entity\\UserOAuth'];
+$controllerContainer = loadConfig($webConfig + [
+    'account_route' => 'profile',
+    'oauth' => $controllerConfig + ['continuation' => 'app.oauth_continuation'],
 ]);
+check($controllerContainer->getDefinition(AuthRouteLoader::class)->getArguments() === [true], 'Auth route loader did not receive the enabled OAuth setting.');
+checkReference($controllerContainer->getDefinition(LoginController::class)->getArgument('$oauthServiceLocator'), 'dv.oauth.service_locator');
+check($controllerContainer->getDefinition(RecoveryController::class)->getArgument('$accountRoute') === 'profile', 'Recovery account route was ignored.');
+$pool = $controllerContainer->getDefinition('dv_auth.oauth.state_cache');
+check($pool instanceof ChildDefinition && $pool->getParent() === 'cache.adapter.memcached', 'OAuth cache does not use the Memcached adapter.');
+check($pool->getTag('cache.pool') === [[
+    'provider' => 'app.memcached',
+    'default_lifetime' => OAuthStateStore::TTL,
+]], 'Memcached OAuth cache pool configuration is incomplete.');
+$stateStore = $controllerContainer->getDefinition(OAuthStateStore::class);
+checkReference($stateStore->getArgument(0), 'dv_auth.oauth.state_cache');
+checkReference($stateStore->getArgument(1), 'dv_auth.lock_factory');
+checkReference($controllerContainer->getDefinition(OAuthBrowserState::class)->getArgument(0), OAuthStateStore::class);
+checkReference($controllerContainer->getDefinition(OAuthAccountResolver::class)->getArgument(0), 'dv_auth.lock_factory');
 $controller = $controllerContainer->getDefinition(OAuthController::class);
 check($controller->isAutowired() && !$controller->isAutoconfigured(), 'OAuth controller should use the explicit route import.');
 check($controller->hasTag('controller.service_arguments') && $controller->hasTag('container.service_subscriber'), 'OAuth controller service tags are incomplete.');
@@ -146,22 +270,17 @@ check($accountStorage->getArgument('$allowRegistration') === false, 'OAuth stora
 checkReference($controller->getArgument('$accountStorage'), UserOAuthService::class);
 checkReference($controller->getArgument('$continuation'), 'app.oauth_continuation');
 checkReference($controller->getArgument('$userRepository'), 'app.user_repository');
-check($controller->getArgument('$firewallName') === 'main', 'OAuth controller firewall configuration was ignored.');
 check($controller->getArgument('$successRoute') === 'homepage', 'OAuth success route was ignored.');
-check($controller->getArgument('$loginRoute') === 'user-login', 'OAuth default login route was ignored.');
 check($controller->getArgument('$accountRoute') === 'profile', 'OAuth account route was ignored.');
 $oauthLogin = $controllerContainer->getDefinition(OAuthLogin::class);
 checkReference($oauthLogin->getArgument('$accountStorage'), UserOAuthService::class);
 check($oauthLogin->getArgument('$allowRegistration') === false, 'OAuth login registration is enabled by default.');
-$registration = loadConfig($providerConfig + [
-    'firewall' => 'main',
-    'email' => $emailConfig,
-    'oauth' => $controllerConfig + ['allow_registration' => true],
-]);
+$registration = loadConfig($customConfig + ['oauth' => $controllerConfig + ['allow_registration' => true]]);
 check($registration->getDefinition(UserOAuthService::class)->getArgument('$allowRegistration') === true, 'OAuth storage ignored the registration flag.');
 check($registration->getDefinition(OAuthLogin::class)->getArgument('$allowRegistration') === true, 'OAuth login ignored the registration flag.');
-$controllerWithoutContinuation = loadConfig($providerConfig + ['firewall' => 'main', 'oauth' => $controllerConfig]);
-check($controllerWithoutContinuation->getDefinition(OAuthController::class)->getArgument('$continuation') === null, 'OAuth continuation should be optional.');
+check($registration->getDefinition(OAuthController::class)->getArgument('$continuation') === null, 'OAuth continuation should be optional.');
+checkReference($registration->getDefinition(OAuthStateStore::class)->getArgument(0), 'app.auth_cache');
+checkReference($registration->getDefinition(OAuthStateStore::class)->getArgument(1), 'app.auth_locks');
 
 $providerOnly = loadConfig($providerConfig);
 $provider = $providerOnly->getDefinition(UserProvider::class);
@@ -195,17 +314,19 @@ foreach ([
     ['user_repository' => 'app.user_repository'],
     ['account_deletion' => true],
     ['user_checker' => 'app.user_checker'],
-    ['oauth' => []],
-    ['oauth' => null],
-    ['oauth' => ['memcached_service' => '  ']],
-    ['oauth' => $oauthConfig + ['memcached_service' => 'app.memcached']],
-    ['oauth' => $controllerConfig],
+    ...array_map(static fn (string $key): array => array_diff_key($webConfig, [$key => true]), array_keys($webConfig)),
+    array_replace($webConfig, ['memcached_service' => '  ']),
+    $webConfig + ['cache_pool' => 'app.auth_cache', 'lock_factory' => 'app.auth_locks'],
+    $webConfig + ['recovery' => ['enabled' => false]],
+    $webConfig + ['recovery' => ['resend' => ['limit' => 0]]],
+    $webConfig + ['recovery' => ['reset_email' => ['interval' => 0]]],
+    $webConfig + ['oauth' => []],
+    $webConfig + ['oauth' => null],
+    $webConfig + ['oauth' => ['entity_class' => '  ']],
+    $webConfig + ['oauth' => $controllerConfig + ['memcached_service' => 'app.memcached']],
     $providerConfig + ['oauth' => $controllerConfig],
-    $providerConfig + ['firewall' => 'main', 'oauth' => array_diff_key($controllerConfig, ['success_route' => true])],
-    ['oauth' => $oauthConfig + ['continuation' => 'app.oauth_continuation']],
-    ['oauth' => $oauthConfig + ['allow_registration' => true]],
-    ['oauth' => $oauthConfig + ['account_storage' => 'app.oauth_accounts']],
-    $providerConfig + ['firewall' => 'main', 'oauth' => $controllerConfig + ['allow_registration' => true]],
+    array_diff_key($customConfig, ['lock_factory' => true]),
+    array_diff_key($customConfig, ['cache_pool' => true]),
     ['email' => []],
     ['email' => null],
     ['email' => array_replace($emailConfig, ['project_name' => '  '])],

@@ -1,23 +1,6 @@
 # OAuth
 
-Секция `dv_auth.oauth` включает сервисы `OAuthBrowserState`, `OAuthStateStore` и `OAuthAccountResolver`. В качестве хранилища можно указать существующий сервис `Memcached`. Бандл создаст для него отдельный пул Symfony Cache и фабрику блокировок Symfony Lock.
-
-```yaml
-dv_auth:
-    oauth:
-        memcached_service: app.memcached
-```
-
-Для другого общего хранилища укажите идентификаторы готового пула Symfony Cache и фабрики Symfony Lock.
-
-```yaml
-dv_auth:
-    oauth:
-        cache_pool: oauth.state.cache
-        lock_factory: oauth.state.lock_factory
-```
-
-Все процессы, принимающие запросы, должны использовать общее хранилище кеша и общие блокировки. Примеры на основе памяти процесса подходят только для тестов.
+Секция `dv_auth.oauth` дополняет [конфигурацию веб-входа](README.md#веб-вход) сервисами `OAuthBrowserState`, `OAuthStateStore` и `OAuthAccountResolver`. Состояние OAuth и блокировки используют верхнеуровневые настройки хранилища `dv_auth`. С `memcached_service` бандл создаёт отдельный пул Symfony Cache для состояния OAuth. Все процессы, принимающие запросы, должны использовать общее хранилище кеша и общие блокировки.
 
 ## Готовые маршруты
 
@@ -60,30 +43,19 @@ class UserOAuth extends AbstractUserOAuth
 }
 ```
 
-В секции `dv_auth` задайте `user_class`, `user_repository` и `firewall`. В секции `dv_auth.oauth` укажите класс сущности привязки и маршрут после входа.
+Добавьте секцию `oauth` в настройки веб-входа.
 
 ```yaml
 dv_auth:
-    user_class: App\Entity\User
-    user_repository: App\Repository\UserRepository
-    firewall: main
     oauth:
-        memcached_service: app.memcached
         entity_class: App\Entity\UserOAuth
-        success_route: homepage
 ```
 
 По умолчанию OAuth позволяет входить в существующие аккаунты. Чтобы разрешить создание аккаунтов, установите `allow_registration: true` в `dv_auth.oauth` и заполните `dv_auth.email`. Обе сущности должны иметь публичный конструктор без обязательных аргументов. У нового пользователя `password` должен быть `null`. Для строгой проверки email установите `egulias/email-validator`. Пользователь и первая привязка сохраняются в одной операции. После сохранения бандл отправляет событие `Druidvav\AuthBundle\Event\OAuthUserRegistered`, затем письмо о регистрации.
 
-Если приложение использует другие имена маршрутов входа и профиля, задайте `login_route` и `account_route`. По умолчанию контроллер использует `user-login` и `user-account`. Чтобы продолжить отдельный запрос приложения после успешного входа, можно передать сервис `OAuthContinuationInterface` в `continuation`.
+Контроллер использует маршруты `user-login` и `user-account`. Для другого маршрута профиля укажите `dv_auth.account_route`. После успешного входа контроллер использует сохранённую цель или `dv_auth.success_route`. Чтобы продолжить отдельный запрос приложения после успешного входа, можно передать сервис `OAuthContinuationInterface` в `continuation`.
 
-Импортируйте маршруты бандла и укажите нужный префикс URL.
-
-```yaml
-app_oauth:
-    resource: '@DvAuthBundle/config/routes/oauth.php'
-    prefix: /user
-```
+При заданной секции `oauth` маршруты OAuth входят в [общий импорт бандла](README.md#веб-вход). Страница входа показывает кнопки для Google и Apple по списку провайдеров, настроенных в `druidvav/simple-oauth-bundle` с идентификаторами `google` и `apple`. Блок `alternative_login` в шаблоне входа можно переопределить.
 
 Ссылки на вход используют `user-oauth-redirect`, формы привязки и отвязки используют `user-oauth-link` и `user-oauth-unlink`. Внешний провайдер возвращает пользователя на `user-oauth-connect`. Маршрут `user-oauth-link-complete` завершает привязку Apple после межсайтового POST.
 

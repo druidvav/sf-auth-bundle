@@ -1,0 +1,24 @@
+{% extends "skeleton.twig" %}
+
+{% block bodyArgs %}class="page-login"{% endblock %}
+
+{% block body %}
+    <div class="container">
+        <div class="login-block">
+            {% if success %}
+                <h1>{{ 'page_message.success_title'|trans([ ], 'auth') }}</h1>
+            {% else %}
+                <h1><i class="far fa-circle-exclamation text-danger"></i> {{ 'page_message.error_title'|trans([ ], 'auth') }}</h1>
+            {% endif %}
+            <p>
+                {{ message }}
+            </p>
+            <div class="links">
+                {% if not success and is_granted('IS_AUTHENTICATED_REMEMBERED') and not app.user.emailConfirmed %}
+                    {% include '@DvAuth/recovery/resend.html.twig' with { label: 'page_confirm.resend' } only %}
+                {% endif %}
+                <a href="{{ path(success_route) }}">{{ 'action.to_website'|trans([ ], 'auth') }}</a>
+            </div>
+        </div>
+    </div>
+{% endblock %}

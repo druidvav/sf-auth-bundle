@@ -3,7 +3,9 @@
 namespace Druidvav\AuthBundle;
 
 use Druidvav\AuthBundle\Command\DeleteDueAccountsCommand;
+use Druidvav\AuthBundle\Controller\LoginController;
 use Druidvav\AuthBundle\Controller\OAuthController;
+use Druidvav\AuthBundle\Controller\RecoveryController;
 use Druidvav\AuthBundle\Deletion\AccountDeletion;
 use Druidvav\AuthBundle\Email\AccountEmailFactory;
 use Druidvav\AuthBundle\Email\AccountLinkSigner;
@@ -14,24 +16,41 @@ use Druidvav\AuthBundle\OAuth\OAuthBrowserState;
 use Druidvav\AuthBundle\OAuth\OAuthLogin;
 use Druidvav\AuthBundle\OAuth\OAuthStateStore;
 use Druidvav\AuthBundle\OAuth\UserOAuthService;
+use Druidvav\AuthBundle\Recovery\AccountRecovery;
+use Druidvav\AuthBundle\Recovery\RecoveryLimiter;
+use Druidvav\AuthBundle\Recovery\SignedAccountLinkResponseListener;
 use Druidvav\AuthBundle\Repository\UserOAuthRepository;
+use Druidvav\AuthBundle\Routing\AuthRouteLoader;
+use Druidvav\AuthBundle\Security\LoginSuccessHandler;
+use Druidvav\AuthBundle\Security\LoginTarget;
 use Druidvav\AuthBundle\Security\PasswordGenerator;
 use Druidvav\AuthBundle\Security\ProgrammaticLogin;
 use Druidvav\AuthBundle\Security\UserChecker;
 use Druidvav\AuthBundle\Security\UserProvider;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
+use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
+use Symfony\Component\Config\Definition\Processor;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ServicesConfigurator;
 use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
+use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\MemcachedStore;
+use Symfony\Component\RateLimiter\RateLimiterFactory;
+use Symfony\Component\RateLimiter\Storage\CacheStorage;
 
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 
 final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
 {
+    private const array RECOVERY_LIMITS = [
+        'reset_ip' => ['limit' => 2, 'interval' => 600],
+        'reset_email' => ['limit' => 2, 'interval' => 600],
+        'resend' => ['limit' => 6, 'interval' => 86400],
+    ];
+
     public function build(ContainerBuilder $container): void
     {
         parent::build($container);
@@ -48,26 +67,37 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
             ->ifTrue(static fn (array $config): bool => $config['account_deletion'] && $config['user_repository'] === null)
             ->thenInvalid('Configure "user_class" and "user_repository" to enable "account_deletion".');
         $root->validate()
-            ->ifTrue(static fn (array $config): bool => isset($config['oauth']['entity_class'])
-                && ($config['user_repository'] === null || $config['firewall'] === null))
-            ->thenInvalid('Configure "user_class", "user_repository" and "firewall" to enable the OAuth controller.');
+            ->ifTrue(static function (array $config): bool {
+                if (isset($config['success_route'])) {
+                    return !isset($config['user_repository'], $config['firewall'], $config['email']);
+                }
+
+                return isset($config['oauth']) || isset($config['recovery'])
+                    || isset($config['account_route']) || isset($config['memcached_service'])
+                    || isset($config['cache_pool']) || isset($config['lock_factory']);
+            })
+            ->thenInvalid('Configure "user_class", "user_repository", "firewall", "success_route" and "email" for web authentication.');
         $root->validate()
-            ->ifTrue(static fn (array $config): bool => ($config['oauth']['allow_registration'] ?? false) && !isset($config['email']))
-            ->thenInvalid('Configure "email" to enable OAuth registration.');
+            ->ifTrue(static fn (array $config): bool => isset($config['success_route']) && self::hasInvalidSharedStorage($config))
+            ->thenInvalid('Configure "memcached_service" or both "cache_pool" and "lock_factory".');
 
         $children = $root->children();
-        $children->stringNode('user_class')
-            ->info('Account user class.')
-            ->cannotBeEmpty()
-            ->defaultNull();
-        $children->stringNode('user_repository')
-            ->info('Account user repository service ID.')
-            ->cannotBeEmpty()
-            ->defaultNull();
-        $children->stringNode('firewall')
-            ->info('Firewall name for programmatic login.')
-            ->cannotBeEmpty()
-            ->defaultNull();
+        foreach ([
+            'user_class' => 'Account user class.',
+            'user_repository' => 'Account user repository service ID.',
+            'firewall' => 'Firewall name for programmatic login and web authentication.',
+            'success_route' => 'App route used after login and email confirmation.',
+            'account_route' => 'App account route. Defaults to user-account.',
+            'memcached_service' => 'Shared Memcached service ID for web authentication.',
+            'cache_pool' => 'Shared cache pool service ID for web authentication.',
+            'lock_factory' => 'Shared lock factory service ID for web authentication.',
+        ] as $name => $description) {
+            $children->stringNode($name)
+                ->info($description)
+                ->beforeNormalization()->ifString()->then(trim(...))->end()
+                ->cannotBeEmpty()
+                ->defaultNull();
+        }
         $children->booleanNode('account_deletion')
             ->info('Enable account deletion scheduling, cancellation and cleanup.')
             ->defaultFalse();
@@ -80,41 +110,27 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
             ->min(1)
             ->defaultValue(AccountLinkSigner::DEFAULT_RESTORE_LIFETIME);
 
-        $oauth = $children->arrayNode('oauth');
-        $oauth->validate()
-            ->ifTrue(static fn (array $config): bool => $config['memcached_service'] === null
-                ? ($config['cache_pool'] === null || $config['lock_factory'] === null)
-                : ($config['cache_pool'] !== null || $config['lock_factory'] !== null))
-            ->thenInvalid('Configure "memcached_service" or both "cache_pool" and "lock_factory".');
-        $oauth->validate()
-            ->ifTrue(static fn (array $config): bool => ($config['entity_class'] === null) !== ($config['success_route'] === null)
-                || ($config['entity_class'] === null && ($config['continuation'] !== null || $config['allow_registration'])))
-            ->thenInvalid('Configure "entity_class" and "success_route" together. "continuation" and "allow_registration" require the OAuth controller.');
+        $recovery = $children->arrayNode('recovery')->children();
+        foreach (self::RECOVERY_LIMITS as $name => $defaults) {
+            $limiter = $recovery->arrayNode($name)->addDefaultsIfNotSet()->children();
+            $limiter->integerNode('limit')->min(1)->defaultValue($defaults['limit']);
+            $limiter->integerNode('interval')->info('Fixed window duration in seconds.')->min(1)->defaultValue($defaults['interval']);
+        }
 
-        $oauthChildren = $oauth->children();
-        $oauthChildren->booleanNode('allow_registration')
+        $oauth = $children->arrayNode('oauth')->children();
+        $oauth->stringNode('entity_class')
+            ->info('Doctrine entity class for OAuth account links.')
+            ->beforeNormalization()->ifString()->then(trim(...))->end()
+            ->isRequired()
+            ->cannotBeEmpty();
+        $oauth->booleanNode('allow_registration')
             ->info('Allow account creation through OAuth.')
             ->defaultFalse();
-        foreach ([
-            'memcached_service' => 'Memcached service ID shared by the OAuth cache and locks.',
-            'cache_pool' => 'Cache pool service ID for one-time OAuth state.',
-            'lock_factory' => 'Lock factory service ID for OAuth state and account resolution.',
-            'entity_class' => 'Doctrine entity class for OAuth account links.',
-            'continuation' => 'Optional OAuth login continuation service ID.',
-            'success_route' => 'App route for a successful OAuth login.',
-        ] as $name => $description) {
-            $oauthChildren->stringNode($name)
-                ->info($description)
-                ->beforeNormalization()->ifString()->then(trim(...))->end()
-                ->cannotBeEmpty()
-                ->defaultNull();
-        }
-        foreach (['login_route' => 'user-login', 'account_route' => 'user-account'] as $name => $default) {
-            $oauthChildren->stringNode($name)
-                ->beforeNormalization()->ifString()->then(trim(...))->end()
-                ->cannotBeEmpty()
-                ->defaultValue($default);
-        }
+        $oauth->stringNode('continuation')
+            ->info('Optional OAuth login continuation service ID.')
+            ->beforeNormalization()->ifString()->then(trim(...))->end()
+            ->cannotBeEmpty()
+            ->defaultNull();
 
         $email = $children->arrayNode('email')->children();
         $email->stringNode('project_name')
@@ -132,6 +148,90 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
             ->beforeNormalization()->ifString()->then(trim(...))->end()
             ->isRequired()
             ->cannotBeEmpty();
+    }
+
+    public function prependExtension(ContainerConfigurator $configurator, ContainerBuilder $container): void
+    {
+        $config = array_replace([], ...$container->getExtensionConfig('dv_auth'));
+        if (!isset($config['success_route'])) {
+            return;
+        }
+
+        if ($container->hasExtension('security') && is_string($config['firewall'] ?? null)) {
+            $firewall = $container->getParameterBag()->resolveValue($config['firewall']);
+            if (is_string($firewall) && trim($firewall) !== '') {
+                $this->appendSecurityConfig($configurator, $container, trim($firewall));
+            }
+        }
+
+        if (!$container->hasExtension('framework')) {
+            return;
+        }
+
+        $tokenId = 'user-confirm-resend';
+        foreach ($container->getExtensionConfig('framework') as $config) {
+            $csrfProtection = $container->getParameterBag()->resolveValue($config['csrf_protection'] ?? null);
+            if (is_array($csrfProtection) && in_array($tokenId, Processor::normalizeConfig($csrfProtection, 'stateless_token_id'), true)) {
+                return;
+            }
+        }
+
+        $configurator->extension('framework', [
+            'csrf_protection' => ['stateless_token_ids' => [$tokenId]],
+        ], prepend: true);
+    }
+
+    private function appendSecurityConfig(ContainerConfigurator $configurator, ContainerBuilder $container, string $firewall): void
+    {
+        $defaults = [
+            'user_checker' => UserChecker::class,
+            'form_login' => [
+                'check_path' => 'user-login-check',
+                'login_path' => 'user-login',
+                'success_handler' => LoginSuccessHandler::class,
+                'enable_csrf' => true,
+            ],
+            'logout' => ['path' => 'user-logout', 'target' => 'user-login'],
+        ];
+
+        $configured = null;
+        foreach ($container->getExtensionConfig('security') as $config) {
+            $firewalls = $config['firewalls'] ?? [];
+            if (!array_key_exists($firewall, $firewalls)) {
+                continue;
+            }
+
+            $options = array_intersect_key($firewalls[$firewall] ?? [], $defaults);
+            foreach (['form_login', 'logout'] as $name) {
+                if (array_key_exists($name, $options) && in_array($options[$name], [null, true], true)) {
+                    $options[$name] = [];
+                }
+            }
+            $configured = array_replace_recursive($configured ?? [], $options);
+        }
+
+        if ($configured === null) {
+            throw new InvalidConfigurationException(sprintf('Define the "%s" firewall in Symfony Security before configuring web authentication in "dv_auth".', $firewall));
+        }
+
+        if (array_key_exists('user_checker', $configured)) {
+            unset($defaults['user_checker']);
+        }
+        foreach (['form_login', 'logout'] as $name) {
+            if (($configured[$name] ?? null) === false) {
+                unset($defaults[$name]);
+            } elseif (isset($configured[$name]) && is_array($configured[$name])) {
+                $defaults[$name] = array_diff_key($defaults[$name], $configured[$name]);
+                if ($defaults[$name] === []) {
+                    unset($defaults[$name]);
+                }
+            }
+        }
+
+        if ($defaults !== []) {
+            // Append to avoid moving the existing firewall ahead of more specific firewalls.
+            $configurator->extension('security', ['firewalls' => [$firewall => $defaults]]);
+        }
     }
 
     public function loadExtension(array $config, ContainerConfigurator $configurator, ContainerBuilder $container): void
@@ -159,8 +259,8 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
             $config['restore_lifetime'],
         ]);
 
-        if (isset($config['oauth'])) {
-            $this->registerOAuth($services, $config);
+        if (isset($config['success_route'])) {
+            $this->registerWebAuth($services, $config);
         }
 
         if ($config['user_class'] !== null) {
@@ -189,62 +289,147 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
         }
     }
 
-    private function registerOAuth(ServicesConfigurator $services, array $config): void
+    private function registerWebAuth(ServicesConfigurator $services, array $config): void
+    {
+        $services->set(AuthRouteLoader::class)
+            ->args([isset($config['oauth'])])
+            ->tag('routing.route_loader');
+        $services->set(LoginTarget::class)->args([
+            '$firewallName' => $config['firewall'],
+        ]);
+        $services->set(LoginSuccessHandler::class)->autowire()
+            ->arg('$defaultSuccessRoute', $config['success_route']);
+        $services->set(LoginController::class)->autowire()
+            ->tag('controller.service_arguments')
+            ->tag('container.service_subscriber')
+            ->args([
+                '$successRoute' => $config['success_route'],
+                '$pageMetadata' => service('page_metadata')->nullOnInvalid(),
+                '$oauthServiceLocator' => isset($config['oauth']) ? service('dv.oauth.service_locator') : null,
+            ]);
+
+        $lockFactory = $config['lock_factory'];
+        if ($config['memcached_service'] !== null) {
+            $lockFactory = 'dv_auth.lock_factory';
+            $services->set('dv_auth.lock_store', MemcachedStore::class)
+                ->args([service($config['memcached_service'])]);
+            $services->set($lockFactory, LockFactory::class)
+                ->args([service('dv_auth.lock_store')]);
+        }
+
+        $this->registerRecovery($services, $config, $lockFactory);
+        if (isset($config['oauth'])) {
+            $this->registerOAuth($services, $config, $lockFactory);
+        }
+    }
+
+    private function registerRecovery(ServicesConfigurator $services, array $config, string $lockFactory): void
+    {
+        $cachePool = $this->registerCachePool($services, $config, 'dv_auth.recovery.cache');
+
+        $services->set('dv_auth.recovery.limiter_storage', CacheStorage::class)
+            ->args([service($cachePool)]);
+        foreach (self::RECOVERY_LIMITS as $name => $defaults) {
+            $limit = $config['recovery'][$name] ?? $defaults;
+            $id = 'dv_auth.recovery.' . $name;
+            $services->set($id, RateLimiterFactory::class)->args([
+                [
+                    'id' => $id,
+                    'policy' => 'fixed_window',
+                    'limit' => $limit['limit'],
+                    'interval' => $limit['interval'] . ' seconds',
+                ],
+                service('dv_auth.recovery.limiter_storage'),
+                service($lockFactory),
+            ]);
+        }
+        $services->set(RecoveryLimiter::class)->args([
+            service('dv_auth.recovery.reset_ip'),
+            service('dv_auth.recovery.reset_email'),
+            service('dv_auth.recovery.resend'),
+        ]);
+        $services->set(AccountRecovery::class)->autowire()
+            ->arg('$repository', service($config['user_repository']));
+        $services->set(SignedAccountLinkResponseListener::class)
+            ->tag('kernel.event_listener', ['event' => KernelEvents::RESPONSE]);
+        $services->set(RecoveryController::class)->autowire()
+            ->tag('controller.service_arguments')
+            ->tag('container.service_subscriber')
+            ->args([
+                '$successRoute' => $config['success_route'],
+                '$accountRoute' => $config['account_route'] ?? 'user-account',
+                '$pageMetadata' => service('page_metadata')->nullOnInvalid(),
+            ]);
+    }
+
+    private function registerOAuth(ServicesConfigurator $services, array $config, string $lockFactory): void
     {
         $oauth = $config['oauth'];
-        $cachePool = $oauth['cache_pool'];
-        if ($oauth['memcached_service'] !== null) {
-            $cachePool = 'dv_auth.oauth.state_cache';
-            $services->set($cachePool)
-                ->parent('cache.adapter.memcached')
-                ->tag('cache.pool', [
-                    'provider' => $oauth['memcached_service'],
-                    'default_lifetime' => OAuthStateStore::TTL,
-                ]);
-            $services->set('dv_auth.oauth.lock_store', MemcachedStore::class)
-                ->args([service($oauth['memcached_service'])]);
-            $services->set('dv_auth.oauth.lock_factory', LockFactory::class)
-                ->args([service('dv_auth.oauth.lock_store')]);
-        } else {
-            $services->alias('dv_auth.oauth.lock_factory', $oauth['lock_factory']);
-        }
+        $cachePool = $this->registerCachePool($services, $config, 'dv_auth.oauth.state_cache', OAuthStateStore::TTL);
 
         $services->set(OAuthStateStore::class)->args([
             service($cachePool),
-            service('dv_auth.oauth.lock_factory'),
+            service($lockFactory),
         ]);
         $services->set(OAuthBrowserState::class)->args([
             service(OAuthStateStore::class),
         ]);
         $services->set(OAuthAccountResolver::class)->args([
-            service('dv_auth.oauth.lock_factory'),
+            service($lockFactory),
         ]);
 
-        if ($oauth['entity_class'] !== null) {
-            $services->set(UserOAuthRepository::class)->args([
-                service('doctrine'),
-                $config['user_class'],
-                $oauth['entity_class'],
-            ]);
-            $services->set(UserOAuthService::class)->autowire()
-                ->arg('$allowRegistration', $oauth['allow_registration']);
-            $services->set(OAuthLogin::class)->autowire()->args([
+        $services->set(UserOAuthRepository::class)->args([
+            service('doctrine'),
+            $config['user_class'],
+            $oauth['entity_class'],
+        ]);
+        $services->set(UserOAuthService::class)->autowire()
+            ->arg('$allowRegistration', $oauth['allow_registration']);
+        $services->set(OAuthLogin::class)->autowire()->args([
+            '$accountStorage' => service(UserOAuthService::class),
+            '$allowRegistration' => $oauth['allow_registration'],
+        ]);
+        $services->set(OAuthController::class)->autowire()
+            ->tag('controller.service_arguments')
+            ->tag('container.service_subscriber')
+            ->args([
                 '$accountStorage' => service(UserOAuthService::class),
-                '$allowRegistration' => $oauth['allow_registration'],
+                '$continuation' => $oauth['continuation'] === null ? null : service($oauth['continuation']),
+                '$userRepository' => service($config['user_repository']),
+                '$successRoute' => $config['success_route'],
+                '$accountRoute' => $config['account_route'] ?? 'user-account',
             ]);
-            $services->set(OAuthController::class)->autowire()
-                ->tag('controller.service_arguments')
-                ->tag('container.service_subscriber')
-                ->args([
-                    '$accountStorage' => service(UserOAuthService::class),
-                    '$continuation' => $oauth['continuation'] === null ? null : service($oauth['continuation']),
-                    '$userRepository' => service($config['user_repository']),
-                    '$firewallName' => $config['firewall'],
-                    '$successRoute' => $oauth['success_route'],
-                    '$loginRoute' => $oauth['login_route'],
-                    '$accountRoute' => $oauth['account_route'],
-                ]);
+    }
+
+    private static function hasInvalidSharedStorage(array $config): bool
+    {
+        if ($config['memcached_service'] === null) {
+            return $config['cache_pool'] === null || $config['lock_factory'] === null;
         }
+
+        return $config['cache_pool'] !== null || $config['lock_factory'] !== null;
+    }
+
+    private function registerCachePool(
+        ServicesConfigurator $services,
+        array $config,
+        string $cachePool,
+        ?int $defaultLifetime = null,
+    ): string {
+        if ($config['memcached_service'] === null) {
+            return $config['cache_pool'];
+        }
+
+        $cacheOptions = ['provider' => $config['memcached_service']];
+        if ($defaultLifetime !== null) {
+            $cacheOptions['default_lifetime'] = $defaultLifetime;
+        }
+
+        $services->set($cachePool)
+            ->parent('cache.adapter.memcached')
+            ->tag('cache.pool', $cacheOptions);
+
+        return $cachePool;
     }
 
     public function process(ContainerBuilder $container): void

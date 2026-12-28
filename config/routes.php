@@ -1,7 +1,8 @@
 <?php
 
+use Druidvav\AuthBundle\Routing\AuthRouteLoader;
 use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
 
 return static function (RoutingConfigurator $routes): void {
-    $routes->import('../../src/Controller/OAuthController.php', 'attribute');
+    $routes->import(AuthRouteLoader::class, 'service');
 };

@@ -12,6 +12,7 @@ final readonly class OAuthState
         private ?string $linkKey = null,
         private ?string $linkProvider = null,
         private ?int $linkExpiresAt = null,
+        #[\SensitiveParameter] public ?string $targetPath = null,
     ) {}
 
     /** @return array{string, int}|null */

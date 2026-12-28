@@ -35,6 +35,11 @@ $continuationState = $otherStore->consume($continuation, 'provider-a', $browser)
 check($continuationState !== null && $continuationState->userId === null && $continuationState->requestToken === $requestToken, 'Lost the request token.');
 check($store->consume($continuation, 'provider-a', $browser) === null, 'Accepted a continuation replay.');
 
+$targetPath = '/en/forecast?view=table';
+$targetedLogin = $store->issue('provider-a', $browser, targetPath: $targetPath);
+check($otherStore->consume($targetedLogin, 'provider-a', $browser)?->targetPath === $targetPath, 'Lost the browser login target.');
+check($store->consume($targetedLogin, 'provider-a', $browser) === null, 'Accepted a targeted login replay.');
+
 $oldLink = $store->issue('provider-a', $browser, userId: 15);
 $newLink = $store->issue('provider-b', $otherBrowser, userId: 15);
 $otherUserLink = $store->issue('provider-a', $browser, userId: 16);
@@ -52,6 +57,8 @@ foreach ([
     ['provider-a', 'short', null, null],
     ['provider-a', $browser, 0, null],
     ['provider-a', $browser, 15, $requestToken],
+    ['provider-a', $browser, 15, null, $targetPath],
+    ['provider-a', $browser, null, $requestToken, $targetPath],
     ['provider-a', $browser, null, ''],
     ['provider-a', $browser, null, "with\nnewline"],
 ] as $invalidArguments) {

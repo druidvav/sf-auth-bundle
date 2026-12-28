@@ -24,10 +24,11 @@ final readonly class OAuthStateStore
         #[\SensitiveParameter] string $browserSecret,
         ?int $userId = null,
         #[\SensitiveParameter] ?string $requestToken = null,
+        #[\SensitiveParameter] ?string $targetPath = null,
     ): string {
         if (
             !$this->validBinding($provider, $browserSecret)
-            || !$this->validPurpose($userId, $requestToken)
+            || !$this->validPurpose($userId, $requestToken, $targetPath)
         ) {
             throw new InvalidArgumentException('Invalid OAuth state parameters.');
         }
@@ -35,6 +36,7 @@ final readonly class OAuthStateStore
         return $this->issueState($provider, $browserSecret, [
             'userId' => $userId,
             'requestToken' => $requestToken,
+            'targetPath' => $targetPath,
         ]);
     }
 
@@ -162,7 +164,7 @@ final readonly class OAuthStateStore
                     || $record['expiresAt'] <= time()
                     || !array_key_exists('userId', $record)
                     || !array_key_exists('requestToken', $record)
-                    || !$this->validPurpose($record['userId'], $record['requestToken'])
+                    || !$this->validPurpose($record['userId'], $record['requestToken'], $record['targetPath'] ?? null)
                     || array_key_exists('code', $record) !== $continuation
                     || ($continuation && ($record['userId'] === null || !$this->validContinuation($record['code'], $record['user'] ?? null)))
                 ) {
@@ -185,6 +187,7 @@ final readonly class OAuthStateStore
                     linkKey: $allowLinkContinuation && $record['userId'] !== null ? $key : null,
                     linkProvider: $provider,
                     linkExpiresAt: $record['expiresAt'],
+                    targetPath: $record['targetPath'] ?? null,
                 );
             } finally {
                 $lock->release();
@@ -221,14 +224,20 @@ final readonly class OAuthStateStore
             && preg_match('/\A[A-Za-z0-9_-]{43,128}\z/', $browserSecret) === 1;
     }
 
-    private function validPurpose(mixed $userId, #[\SensitiveParameter] mixed $requestToken): bool
-    {
+    private function validPurpose(
+        mixed $userId,
+        #[\SensitiveParameter] mixed $requestToken,
+        #[\SensitiveParameter] mixed $targetPath,
+    ): bool {
         if ($userId !== null) {
-            return is_int($userId) && $userId > 0 && $requestToken === null;
+            return is_int($userId) && $userId > 0 && $requestToken === null && $targetPath === null;
         }
 
-        return $requestToken === null
-            || (is_string($requestToken) && preg_match('/\A[!-~]{1,1024}\z/', $requestToken) === 1);
+        if ($requestToken !== null) {
+            return $targetPath === null && is_string($requestToken) && preg_match('/\A[!-~]{1,1024}\z/', $requestToken) === 1;
+        }
+
+        return $targetPath === null || (is_string($targetPath) && strlen($targetPath) <= 2048 && str_starts_with($targetPath, '/'));
     }
 
     private function validContinuation(#[\SensitiveParameter] mixed $code, #[\SensitiveParameter] mixed $user): bool
