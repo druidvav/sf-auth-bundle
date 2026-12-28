@@ -6,6 +6,7 @@ use Druidvav\AuthBundle\Account\AccountService;
 use Druidvav\AuthBundle\Command\DeleteDueAccountsCommand;
 use Druidvav\AuthBundle\Controller\AccountController;
 use Druidvav\AuthBundle\Controller\AccountDeletionController;
+use Druidvav\AuthBundle\Controller\BadgeController;
 use Druidvav\AuthBundle\Controller\LoginController;
 use Druidvav\AuthBundle\Controller\OAuthController;
 use Druidvav\AuthBundle\Controller\PasskeyController;
@@ -35,6 +36,7 @@ use Druidvav\AuthBundle\Registration\RegistrationService;
 use Druidvav\AuthBundle\Repository\UserOAuthRepository;
 use Druidvav\AuthBundle\Repository\UserPasskeyRepository;
 use Druidvav\AuthBundle\Routing\AuthRouteLoader;
+use Druidvav\AuthBundle\Security\BadgeAuthenticator;
 use Druidvav\AuthBundle\Security\LoginSuccessHandler;
 use Druidvav\AuthBundle\Security\LoginTarget;
 use Druidvav\AuthBundle\Security\PasskeyAuthenticator;
@@ -93,7 +95,7 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
 
                 return isset($config['oauth']) || isset($config['recovery']) || isset($config['registration'])
                     || isset($config['account_route']) || isset($config['memcached_service'])
-                    || isset($config['cache_pool']) || isset($config['lock_factory'])
+                    || isset($config['cache_pool']) || isset($config['lock_factory']) || isset($config['badge'])
                     || self::passkeysEnabled($config);
             })
             ->thenInvalid('Configure "user_class", "user_repository", "firewall", "success_route" for web authentication.');
@@ -101,9 +103,6 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
             ->ifTrue(static fn (array $config): bool => !($config['registration']['enabled'] ?? true)
                 && (($config['oauth']['allow_registration'] ?? false) || ($config['passkey']['allow_registration'] ?? false)))
             ->thenInvalid('Set "oauth.allow_registration" and "passkey.allow_registration" to false when "registration.enabled" is false.');
-        $root->validate()
-            ->ifTrue(static fn (array $config): bool => isset($config['success_route']) && self::hasInvalidSharedStorage($config))
-            ->thenInvalid('Configure "memcached_service" or both "cache_pool" and "lock_factory".');
 
         $children = $root->children();
         foreach ([
@@ -147,6 +146,13 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
             $limiter->integerNode('limit')->min(1)->defaultValue($defaults['limit']);
             $limiter->integerNode('interval')->info('Fixed window duration in seconds.')->min(1)->defaultValue($defaults['interval']);
         }
+
+        $badge = $children->arrayNode('badge')->children();
+        $badge->stringNode('provider')
+            ->info('Badge user provider service ID.')
+            ->beforeNormalization()->ifString()->then(trim(...))->end()
+            ->isRequired()
+            ->cannotBeEmpty();
 
         $oauth = $children->arrayNode('oauth')->children();
         $oauth->stringNode('entity_class')
@@ -224,14 +230,29 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
             return;
         }
 
+        $badge = isset($config['badge']);
         if ($container->hasExtension('security') && is_string($config['firewall'] ?? null)) {
             $firewall = $container->getParameterBag()->resolveValue($config['firewall']);
             if (is_string($firewall) && trim($firewall) !== '') {
-                $this->appendSecurityConfig($configurator, $container, trim($firewall), self::passkeysEnabled($config));
+                $this->appendSecurityConfig($configurator, $container, trim($firewall), self::passkeysEnabled($config), $badge);
             }
         }
 
-        if (!self::emailBundleRegistered($container) || !$container->hasExtension('framework')) {
+        if (!$container->hasExtension('framework')) {
+            return;
+        }
+
+        if ($badge) {
+            $configurator->extension('framework', [
+                'rate_limiter' => ['badge_login' => [
+                    'policy' => 'fixed_window',
+                    'limit' => 30,
+                    'interval' => '1 minute',
+                ]],
+            ], prepend: true);
+        }
+
+        if (!self::emailBundleRegistered($container)) {
             return;
         }
 
@@ -253,6 +274,7 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
         ContainerBuilder $container,
         string $firewall,
         bool $passkeys,
+        bool $badge,
     ): void {
         $defaults = [
             'user_checker' => UserChecker::class,
@@ -292,13 +314,20 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
             throw new InvalidConfigurationException(sprintf('Define the "%s" firewall in Symfony Security before configuring web authentication in "dv_auth".', $firewall));
         }
 
-        if ($passkeys) {
+        if ($passkeys || $badge) {
             if (($configured['security'] ?? true) === false || ($configured['stateless'] ?? false) === true) {
-                throw new InvalidConfigurationException('Passkeys require a stateful Symfony Security firewall.');
+                throw new InvalidConfigurationException($passkeys
+                    ? 'Passkeys require a stateful Symfony Security firewall.'
+                    : 'Badge login requires a stateful Symfony Security firewall.');
             }
 
-            if (!in_array(PasskeyAuthenticator::class, (array) ($configured['custom_authenticators'] ?? []), true)) {
-                $defaults['custom_authenticators'] = [PasskeyAuthenticator::class];
+            $authenticators = array_filter([
+                $passkeys ? PasskeyAuthenticator::class : null,
+                $badge ? BadgeAuthenticator::class : null,
+            ]);
+            $missingAuthenticators = array_values(array_diff($authenticators, $configured['custom_authenticators']));
+            if ($missingAuthenticators !== []) {
+                $defaults['custom_authenticators'] = $missingAuthenticators;
             }
             if (!isset($configured['entry_point']) && ($configured['form_login'] ?? true) !== false) {
                 $defaults['entry_point'] = 'form_login';
@@ -335,6 +364,11 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
             throw new InvalidConfigurationException('Configure "dv_auth.email" for web authentication with DvEmailBundle.');
         }
 
+        $storageRequired = $emailEnabled || isset($config['oauth']) || self::passkeysEnabled($config);
+        if (isset($config['success_route']) && self::hasInvalidSharedStorage($config, $storageRequired)) {
+            throw new InvalidConfigurationException('Configure "memcached_service" or both "cache_pool" and "lock_factory".');
+        }
+
         $services = $configurator->services();
         if ($emailEnabled) {
             $this->registerEmail($services, $config);
@@ -343,6 +377,7 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
         $services->set(UserChecker::class);
 
         if (isset($config['success_route'])) {
+            $configurator->parameters()->set('dv_auth.firewall', $config['firewall']);
             $this->registerWebAuth($services, $config, $emailEnabled);
         }
 
@@ -410,9 +445,13 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
         $linking = $config['passkey']['allow_linking'] ?? false;
         $passkeyRegistration = $config['passkey']['allow_registration'] ?? false;
         $registrationEnabled = $emailEnabled && ($config['registration']['enabled'] ?? true);
-        $services->set(AuthRouteLoader::class)
+        $badge = isset($config['badge']);
+        $routeLoader = $services->set(AuthRouteLoader::class)
             ->args([isset($config['oauth']), $config['account_deletion'], $linking, $passkeyRegistration, $registrationEnabled, $emailEnabled])
             ->tag('routing.route_loader');
+        if ($badge) {
+            $routeLoader->arg('$badge', true);
+        }
         $services->set(AccountService::class)->autowire()->args([
             '$repository' => service($config['user_repository']),
             '$signer' => $emailEnabled ? service(AccountLinkSigner::class) : null,
@@ -446,6 +485,7 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
                 '$successRoute' => $config['success_route'],
                 '$pageMetadata' => service('page_metadata')->nullOnInvalid(),
                 '$passkeyLogin' => $passkeys,
+                '$badgeLogin' => $badge,
                 '$registrationEnabled' => $registrationEnabled,
                 '$emailEnabled' => $emailEnabled,
             ]);
@@ -455,6 +495,17 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
                 ->tag('controller.service_arguments')
                 ->tag('container.service_subscriber')
                 ->arg('$accountRoute', $config['account_route'] ?? 'user-account');
+        }
+
+        if ($badge) {
+            $services->set(BadgeAuthenticator::class)->autowire()->args([
+                '$provider' => service($config['badge']['provider']),
+                '$limiter' => service('limiter.badge_login'),
+                '$successRoute' => $config['success_route'],
+                '$profiler' => service('profiler')->nullOnInvalid(),
+            ]);
+            $services->set(BadgeController::class)
+                ->tag('controller.service_arguments');
         }
 
         if (!$emailEnabled && !$passkeys && !isset($config['oauth'])) {
@@ -650,13 +701,16 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
             ]);
     }
 
-    private static function hasInvalidSharedStorage(array $config): bool
+    private static function hasInvalidSharedStorage(array $config, bool $required): bool
     {
-        if ($config['memcached_service'] === null) {
-            return $config['cache_pool'] === null || $config['lock_factory'] === null;
+        if ($config['memcached_service'] !== null) {
+            return isset($config['cache_pool']) || isset($config['lock_factory']);
+        }
+        if (!$required && $config['cache_pool'] === null && $config['lock_factory'] === null) {
+            return false;
         }
 
-        return $config['cache_pool'] !== null || $config['lock_factory'] !== null;
+        return !isset($config['cache_pool'], $config['lock_factory']);
     }
 
     private function registerCachePool(
@@ -683,6 +737,12 @@ final class DvAuthBundle extends AbstractBundle implements CompilerPassInterface
 
     public function process(ContainerBuilder $container): void
     {
+        if ($container->hasParameter('dv_auth.firewall') && $container->hasDefinition(LoginController::class)) {
+            $firewall = $container->getParameter('dv_auth.firewall');
+            $container->getDefinition(LoginController::class)
+                ->setArgument('$rememberMe', $container->has('security.authenticator.remember_me_handler.' . $firewall));
+        }
+
         if (self::emailBundleRegistered($container)) {
             // Local email templates take precedence over the bundled defaults.
             $container->getDefinition('twig.loader.native_filesystem')

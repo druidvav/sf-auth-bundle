@@ -1,0 +1,8 @@
+{% extends "email/email.html.twig" %}
+
+{% block body %}
+    <h3>Ihr Konto wird gelöscht</h3>
+    <p>Sie haben die Löschung Ihres Kontos {{ user.email }} bei {{ email_context.projectDomain }} angefordert.</p>
+    <p>Ihr Konto wird am {{ user.awaitsDeletionAt|date('d.m.Y H:i') }} gelöscht.</p>
+    <p>Sie können <a href="{{ url('user-remove', {_locale: 'de'}) }}">die Löschung abbrechen</a>.</p>
+{% endblock %}

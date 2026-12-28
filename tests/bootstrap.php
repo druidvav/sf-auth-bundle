@@ -127,9 +127,17 @@ function loadAuthRoutes(
     bool $passkeyLinking = false,
     bool $registrationEnabled = true,
     bool $emailEnabled = true,
+    bool $badge = false,
 ): RouteCollection {
     $container = new Container();
-    $container->set(AuthRouteLoader::class, new AuthRouteLoader($oauth, $accountDeletion, $passkeyLinking, registrationEnabled: $registrationEnabled, emailEnabled: $emailEnabled));
+    $container->set(AuthRouteLoader::class, new AuthRouteLoader(
+        $oauth,
+        $accountDeletion,
+        $passkeyLinking,
+        registrationEnabled: $registrationEnabled,
+        emailEnabled: $emailEnabled,
+        badge: $badge,
+    ));
     $loader = new PhpFileLoader(new FileLocator(dirname(__DIR__) . '/config'));
     new LoaderResolver([$loader, new ContainerLoader($container), new AttributeRouteControllerLoader()]);
 

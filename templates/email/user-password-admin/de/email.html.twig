@@ -1,0 +1,8 @@
+{% extends "email/email.html.twig" %}
+
+{% block body %}
+    <h3>Ihr Passwort wurde geändert</h3>
+    <p>Ein Administrator hat das Passwort für Ihr Konto bei {{ email_context.projectDomain }} geändert.</p>
+    <p>E-Mail-Adresse: {{ user.email }}<br />
+        Passwort: {{ password }}</p>
+{% endblock %}

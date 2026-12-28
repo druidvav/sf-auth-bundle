@@ -16,7 +16,9 @@ use Druidvav\AuthBundle\Passkey\PasskeyService;
 use Druidvav\AuthBundle\Repository\UserOAuthRepository;
 use Druidvav\PageMetadataBundle\PageMetadata;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\Form\FormError;
+use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
@@ -44,6 +46,11 @@ final class AccountController extends AbstractController
     ) {
     }
 
+    public static function getSubscribedServices(): array
+    {
+        return parent::getSubscribedServices() + [Security::class => Security::class];
+    }
+
     #[Route(path: '/account', name: 'user-account', methods: ['GET', 'POST'])]
     #[IsGranted('IS_AUTHENTICATED_REMEMBERED')]
     public function account(Request $request): Response
@@ -53,29 +60,33 @@ final class AccountController extends AbstractController
             throw $this->createAccessDeniedException();
         }
 
-        $hasPassword = $user->getPassword() !== null;
         $fullyAuthenticated = $this->isGranted('IS_AUTHENTICATED_FULLY');
+        $emailEnabled = $this->emailEnabled && $fullyAuthenticated;
+        $hasPassword = $user->getPassword() !== null;
         $accountForm = $this->createForm(AccountForm::class, $user, [
             'has_password' => $hasPassword,
-            'email_enabled' => $this->emailEnabled,
+            'email_enabled' => $emailEnabled,
         ]);
-        if ($this->emailEnabled) {
+        if ($emailEnabled) {
             $accountForm->get('email')->setData($user->getEmail());
         }
         $passwordForm = $this->createForm(PasswordChangeForm::class);
 
         if ($request->isMethod('POST')) {
             $submittedForms = $request->request->all() + $request->files->all();
-            if (array_key_exists($accountForm->getName(), $submittedForms)
-                && array_key_exists($passwordForm->getName(), $submittedForms)) {
+            $passwordSubmitted = array_key_exists($passwordForm->getName(), $submittedForms);
+            if ($passwordSubmitted) {
+                $this->denyAccessUnlessGranted('IS_AUTHENTICATED_FULLY');
+            }
+            if ($passwordSubmitted && array_key_exists($accountForm->getName(), $submittedForms)) {
                 throw new BadRequestHttpException('Submit only one account form at a time.');
             }
         }
 
         $accountForm->handleRequest($request);
         if ($accountForm->isSubmitted() && $accountForm->isValid()) {
-            $email = $this->emailEnabled ? $accountForm->get('email')->getData() : $user->getEmail();
-            $currentPassword = $this->emailEnabled && $hasPassword ? $accountForm->get('checkPassword')->getData() ?? '' : '';
+            $email = $emailEnabled ? $accountForm->get('email')->getData() : $user->getEmail();
+            $currentPassword = $emailEnabled && $hasPassword ? $accountForm->get('checkPassword')->getData() ?? '' : '';
 
             try {
                 $emailRequested = $this->accountService->update($user, $email, $currentPassword, $fullyAuthenticated);
@@ -98,16 +109,13 @@ final class AccountController extends AbstractController
                     $this->translator->trans('page_account.error_current_password', [], 'auth'),
                 ));
             } catch (AccessDeniedException) {
-                $message = $this->emailEnabled && $user->isLoginAllowed() && !$hasPassword && !$fullyAuthenticated
-                    ? 'page_account.sign_in_to_change_email'
-                    : 'page_account.error_blocked';
                 $accountForm->addError(new FormError(
-                    $this->translator->trans($message, [], 'auth'),
+                    $this->translator->trans('page_account.error_blocked', [], 'auth'),
                 ));
             }
         }
 
-        if ($hasPassword) {
+        if ($hasPassword && $fullyAuthenticated) {
             $passwordForm->handleRequest($request);
             if ($passwordForm->isSubmitted() && $passwordForm->isValid()) {
                 try {
@@ -116,9 +124,14 @@ final class AccountController extends AbstractController
                         $passwordForm->get('checkPassword')->getData(),
                         $passwordForm->get('newPassword')->getData(),
                     );
+                    $logout = $this->container->get(Security::class)->logout(false);
                     $this->addFlash('success', $this->translator->trans('page_account.message_password_changed', [], 'auth'));
 
-                    return $this->redirectToRoute($this->accountRoute);
+                    return new RedirectResponse(
+                        $this->generateUrl('user-login'),
+                        Response::HTTP_SEE_OTHER,
+                        $logout?->headers->all() ?? [],
+                    );
                 } catch (BadCredentialsException) {
                     $passwordForm->get('checkPassword')->addError(new FormError(
                         $this->translator->trans('page_account.error_current_password', [], 'auth'),
@@ -132,20 +145,19 @@ final class AccountController extends AbstractController
         }
 
         $this->pageMetadata?->addTitle($this->translator->trans('page_account.page_title', ['%email%' => $user->getEmail()], 'auth'));
-        $providers = $user instanceof OAuthUserInterface ? $this->oauthProviders->names() : [];
-        $links = $user instanceof OAuthUserInterface ? $this->oauthRepository?->findLinks($user) ?? [] : [];
+        $providers = $fullyAuthenticated && $user instanceof OAuthUserInterface ? $this->oauthProviders->names() : [];
+        $links = $fullyAuthenticated && $user instanceof OAuthUserInterface ? $this->oauthRepository?->findLinks($user) ?? [] : [];
         $canManageLinks = $fullyAuthenticated && $user->isLoginAllowed();
-        $passkeys = $this->passkeys?->list($user) ?? [];
-        $passkeyManagementAvailable = $this->passkeys !== null && $user->isLoginAllowed() && !$this->isGranted('IS_IMPERSONATOR');
-        $canManagePasskeys = $fullyAuthenticated && $passkeyManagementAvailable;
+        $passkeys = $fullyAuthenticated ? $this->passkeys?->list($user) ?? [] : [];
+        $canManagePasskeys = $this->passkeys !== null && $canManageLinks && !$this->isGranted('IS_IMPERSONATOR');
         $hasPasskeyToRemove = $passkeys !== []
             && ((string) $user->getPassword() !== '' || $links !== [] || count($passkeys) > 1);
 
         return $this->render('@DvAuth/account/account.html.twig', [
             'account_form' => $accountForm,
-            'password_form' => $hasPassword ? $passwordForm : null,
-            'email_enabled' => $this->emailEnabled,
-            'account_deletion' => $this->accountDeletion->isEnabled() && $user instanceof DeletableUserInterface,
+            'password_form' => $hasPassword && $fullyAuthenticated ? $passwordForm : null,
+            'email_enabled' => $emailEnabled,
+            'account_deletion' => $fullyAuthenticated && $this->accountDeletion->isEnabled() && $user instanceof DeletableUserInterface,
             'account_route' => $this->accountRoute,
             'oauth_providers' => $providers,
             'oauth_links' => $links,
@@ -153,11 +165,9 @@ final class AccountController extends AbstractController
             'can_unlink' => $canManageLinks && ($hasPassword || count($links) > 1),
             'fully_authenticated' => $fullyAuthenticated,
             'passkeys' => $passkeys,
-            'show_passkeys' => $this->allowPasskeyLinking || $passkeys !== [],
+            'show_passkeys' => $fullyAuthenticated && ($this->allowPasskeyLinking || $passkeys !== []),
             'can_link_passkey' => $canManagePasskeys && $this->allowPasskeyLinking,
             'can_remove_passkey' => $canManagePasskeys && $hasPasskeyToRemove,
-            'passkey_needs_full_login' => $passkeyManagementAvailable && !$fullyAuthenticated
-                && ($this->allowPasskeyLinking || $hasPasskeyToRemove),
         ]);
     }
 
@@ -166,6 +176,10 @@ final class AccountController extends AbstractController
     {
         if (!$this->emailEnabled) {
             throw $this->createNotFoundException();
+        }
+
+        if ($this->isGranted('IS_AUTHENTICATED_REMEMBERED') && !$this->isGranted('IS_AUTHENTICATED_FULLY')) {
+            return $this->redirectToRoute('user-login', status: Response::HTTP_SEE_OTHER);
         }
 
         $email = $request->query->all()['email'] ?? null;

@@ -41,10 +41,3 @@
         {% endfor %}
     {% endfor %}
 </ul>
-{% if not fully_authenticated %}
-    <div class="px-3 pb-3">
-        <a href="{{ path('user-login', { _target_path: path(account_route) }) }}">
-            {{ 'page_account.oauth_sign_in_to_manage'|trans([], 'auth') }}
-        </a>
-    </div>
-{% endif %}

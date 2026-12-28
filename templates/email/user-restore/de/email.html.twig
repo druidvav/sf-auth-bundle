@@ -1,0 +1,13 @@
+{% extends "email/email.html.twig" %}
+
+{% block body %}
+    {% set reset_url = url('user-password-set', {id: user.id, token: token.token, _locale: 'de'}) %}
+    {% if utm_params|default('') %}
+        {% set reset_url = reset_url ~ ('?' in reset_url ? '&' : '?') ~ utm_params %}
+    {% endif %}
+
+    <h3>Passwort zurücksetzen</h3>
+    <p>Für Ihr Konto bei {{ email_context.projectDomain }} wurde ein neues Passwort angefordert.</p>
+    <p><a href="{{ reset_url }}" class="btn-primary">Neues Passwort festlegen</a></p>
+    <p>Wenn Sie das Passwort nicht zurücksetzen wollten, können Sie diese E-Mail ignorieren.</p>
+{% endblock %}

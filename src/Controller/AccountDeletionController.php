@@ -25,7 +25,7 @@ final class AccountDeletionController extends AbstractController
         if (!$this->accountDeletion->isEnabled()) {
             throw $this->createNotFoundException();
         }
-        $this->denyAccessUnlessGranted('IS_AUTHENTICATED_REMEMBERED');
+        $this->denyAccessUnlessGranted('IS_AUTHENTICATED_FULLY');
         $user = $this->getUser();
         if (!$user instanceof DeletableUserInterface) {
             throw $this->createAccessDeniedException();

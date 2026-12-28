@@ -1,0 +1,47 @@
+{% if not (remembered ?? false) %}
+    <form method="post" action="{{ path('user-login-badge') }}" id="badge-login"{% if badge_auto_submit ?? false %} data-auto-submit{% endif %}>
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token('badge-authenticate') }}">
+        {% for message in (badge_errors ?? app.flashes('badge_error')) %}
+            <div class="alert alert-danger">{{ message|trans([], 'auth') }}</div>
+        {% endfor %}
+        <label for="login-badge" class="visually-hidden">{{ 'badge.label'|trans([], 'auth') }}</label>
+        <div class="input-group flex-nowrap">
+            <input class="form-control" type="password" id="login-badge" name="_badge" placeholder="{{ 'badge.label'|trans([], 'auth') }}" autocomplete="off" required>
+            <button class="btn btn-outline-primary w-auto" type="submit">{{ 'action.login'|trans([], 'auth') }}</button>
+        </div>
+    </form>
+{% endif %}
+<script>
+(() => {
+    const url = new URL(window.location.href);
+    if (!url.hash.startsWith('#badge=')) {
+        return;
+    }
+
+    const encoded = url.hash.slice('#badge='.length);
+    url.hash = '';
+    window.history.replaceState(window.history.state, '', url.href);
+
+    const form = document.getElementById('badge-login');
+    if (!form) {
+        return;
+    }
+
+    let badge;
+    try {
+        badge = decodeURIComponent(encoded);
+    } catch {
+        return;
+    }
+    if (!badge || /[\u0000-\u001f\u007f]/.test(badge)) {
+        return;
+    }
+
+    document.getElementById('login-badge').value = badge;
+    if (form.hasAttribute('data-auto-submit')) {
+        form.requestSubmit();
+    } else {
+        form.querySelector('button[type="submit"]').focus();
+    }
+})();
+</script>

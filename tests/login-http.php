@@ -5,6 +5,7 @@ namespace Druidvav\AuthBundle\Tests;
 use Druidvav\AuthBundle\Controller\LoginController;
 use Druidvav\AuthBundle\OAuth\OAuthProviders;
 use Druidvav\AuthBundle\Security\LoginTarget;
+use Symfony\Bridge\Twig\AppVariable;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\DependencyInjection\Container;
 use Symfony\Component\DependencyInjection\ServiceLocator;
@@ -24,6 +25,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Symfony\Component\Security\Core\Exception\BadCredentialsException;
+use Symfony\Component\Security\Csrf\CsrfToken;
 use Symfony\Component\Security\Csrf\CsrfTokenManager;
 use Symfony\Component\Security\Csrf\TokenStorage\SessionTokenStorage;
 use Symfony\Component\Security\Http\Authentication\AuthenticationUtils;
@@ -55,6 +57,15 @@ foreach (['/user', '/hy/user'] as $prefix) {
     check($matcher->match($prefix . '/check')['_route'] === 'user-login-check', 'Login check POST could not be matched.');
     check($matcher->match($prefix . '/switch-account')['_route'] === 'user-switch-account', 'Account switch POST could not be matched.');
 }
+
+check($routes->get('user-login-badge') === null, 'Disabled badge login registered a route.');
+$badgeRoutes = loadAuthRoutes(badge: true);
+$badgeRoutes->addPrefix('/{_locale}/user');
+$badgeRequestContext = new RequestContext();
+$badgeMatcher = new UrlMatcher($badgeRoutes, $badgeRequestContext);
+expectException(MethodNotAllowedException::class, fn () => $badgeMatcher->match('/hy/user/login/badge'), 'Badge login accepted GET.');
+$badgeRequestContext->setMethod('POST');
+check($badgeMatcher->match('/hy/user/login/badge')['_route'] === 'user-login-badge', 'Enabled badge login did not accept POST.');
 
 $oauthRoutes = loadAuthRoutes(oauth: true, passkeyLinking: true);
 $oauthMatcher = new UrlMatcher($oauthRoutes, new RequestContext());
@@ -126,7 +137,7 @@ $container->set('security.firewall.map', new class {
 $filesystem = new FilesystemLoader();
 $filesystem->addPath(dirname(__DIR__) . '/templates', 'DvAuth');
 $twig = new Environment(new ChainLoader([
-    new ArrayLoader(['skeleton.twig' => '{% block body %}{% endblock %}']),
+    new ArrayLoader(['skeleton.twig' => '{% for messages in app.flashes %}{% endfor %}{% block body %}{% endblock %}']),
     $filesystem,
 ]), ['strict_variables' => true]);
 $templateRouter = $router;
@@ -139,7 +150,10 @@ $translator->addLoader('yaml', new YamlFileLoader());
 $translator->addResource('yaml', dirname(__DIR__) . '/translations/auth.hy.yml', 'hy', 'auth');
 $twig->addFilter(new TwigFilter('trans', $translator->trans(...)));
 $user = new TestUser();
-$twig->addGlobal('app', ['user' => $user]);
+$app = new AppVariable();
+$app->setRequestStack($requests);
+$app->setTokenStorage($tokenStorage);
+$twig->addGlobal('app', $app);
 $container->set('twig', $twig);
 
 $target = new LoginTarget('public');
@@ -158,6 +172,46 @@ check(str_contains($html, 'fixture@example.com') && str_contains($html, 'name="_
 check(str_contains($html, '/hy/user/register'), 'Anonymous login omitted the registration link.');
 check(!str_contains($html, 'name="_target_path"') && !str_contains($html, '/user/switch-account'), 'Anonymous login rendered a raw target or a switch button.');
 check($target->peek($login) === '/hy/app-profile/v1/auth/complete/fixture', 'Login lost the mobile continuation.');
+
+check(!str_contains($html, 'id="badge-login"'), 'Anonymous login rendered a disabled badge form.');
+
+$badgeRoutes->add('home', new Route('/{_locale}'));
+$templateRouter = new UrlGenerator($badgeRoutes, $context);
+$badgeController = new LoginController($target, $authenticationUtils, $security, $translator, 'home', badgeLogin: true, rememberMe: false);
+$badgeController->setContainer($container);
+foreach ([null, 'cross-site', 'same-origin', 'none'] as $fetchSite) {
+    if ($fetchSite !== null) {
+        $login->headers->set('Sec-Fetch-Site', $fetchSite);
+    }
+    $session->getFlashBag()->add('badge_error', 'badge.invalid');
+    $session->getFlashBag()->add('badge_error', 'badge.too_many_attempts');
+
+    $response = $badgeController->login($login);
+    $badgeHtml = $response->getContent();
+    $document = new \DOMDocument();
+    $document->loadHTML('<?xml encoding="UTF-8">' . $badgeHtml, LIBXML_NOERROR);
+    $xpath = new \DOMXPath($document);
+    $badgeForm = $xpath->query('//form[@id="badge-login"][@action="/hy/user/login/badge"][@method="post"]')->item(0);
+    check($badgeForm instanceof \DOMElement, 'Enabled badge login omitted its localized POST form.');
+    check($xpath->query('./div/input[@id="login-badge"][@name="_badge"][@type="password"]', $badgeForm)->length === 1,
+        'Badge login omitted its masked scanner input.',
+    );
+    $badgeCsrf = $xpath->query('./input[@name="_csrf_token"]/@value', $badgeForm)->item(0)?->nodeValue ?? '';
+    check($csrf->isTokenValid(new CsrfToken('badge-authenticate', $badgeCsrf)), 'Badge login used the wrong CSRF token.');
+    check($badgeForm->hasAttribute('data-auto-submit') === ($fetchSite === 'none'), 'Badge auto-submit ignored Fetch Metadata.');
+    check(!str_contains($badgeHtml, 'name="_remember_me"'), 'Login rendered a disabled remember-me checkbox.');
+    check(str_contains($badgeHtml, $translator->trans('badge.invalid', [], 'auth'))
+        && str_contains($badgeHtml, $translator->trans('badge.too_many_attempts', [], 'auth')),
+        'Badge login lost translated badge errors.',
+    );
+    check($session->getFlashBag()->peek('badge_error') === [], 'Login retained consumed badge errors.');
+    check($response->headers->hasCacheControlDirective('no-store') && $response->headers->hasCacheControlDirective('private')
+        && $response->headers->get('X-Frame-Options') === 'DENY',
+        'Badge login lost its cache and frame protections.',
+    );
+}
+$login->headers->remove('Sec-Fetch-Site');
+$templateRouter = $router;
 
 check(!str_contains($html, 'btn-google') && !str_contains($html, 'btn-apple'), 'Login without OAuth rendered provider buttons.');
 
@@ -224,6 +278,8 @@ check(str_contains($html, 'name="_password"') && str_contains($html, 'data-passk
 $templateRouter = $router;
 
 $authorization->remembered = true;
+$tokenStorage->setToken(new UsernamePasswordToken($user, 'public', $user->getRoles()));
+check(!str_contains($badgeController->login($login)->getContent(), 'id="badge-login"'), 'Remembered login offered badge authentication.');
 $login->attributes->set(SecurityRequestAttributes::AUTHENTICATION_ERROR, new BadCredentialsException('<script>fixture</script>'));
 $html = $controller->login($login)->getContent();
 check(str_contains($html, $user->email) && str_contains($html, 'readonly'), 'Remembered login did not display a fixed email.');
@@ -232,7 +288,6 @@ check(str_contains($html, '/hy/user/switch-account'), 'Remembered login does not
 check(!str_contains($html, '/hy/user/register'), 'Remembered login offered registration.');
 $requests->pop();
 
-$tokenStorage->setToken(new UsernamePasswordToken($user, 'public', $user->getRoles()));
 $switch = Request::create('/hy/user/switch-account', 'POST', ['_token' => 'invalid']);
 $switch->setSession($session);
 $requests->push($switch);
@@ -254,5 +309,11 @@ $login->query->remove('_target_path');
 check($controller->login($login)->getTargetUrl() === '/hy', 'The continuation was not consumed before the fallback.');
 $login->query->set('reauthenticate', '1');
 check($withPasskey->login($login)->getTargetUrl() === '/hy', 'A fully authenticated user could reopen the passkey login form through the old reauthenticate parameter.');
+
+check($badgeController->login($login)->getTargetUrl() === '/hy#', 'Authenticated badge login could forward the incoming fragment.');
+$login->query->set('_target_path', '/hy/profile#allowed');
+check($badgeController->login($login)->getTargetUrl() === '/hy/profile#allowed', 'Authenticated badge login dropped the target anchor.');
+$login->query->set('_target_path', '/hy/profile#badge=fixture');
+check($badgeController->login($login)->getTargetUrl() === '/hy/profile#', 'Authenticated badge login forwarded a credential in a target fragment.');
 
 echo "Login HTTP routes, rendering and account switching passed.\n";

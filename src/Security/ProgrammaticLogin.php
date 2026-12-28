@@ -15,7 +15,7 @@ final readonly class ProgrammaticLogin
 {
     public function __construct(
         private TokenStorageInterface $tokenStorage,
-        private RememberMeHandlerInterface $rememberMeHandler,
+        private ?RememberMeHandlerInterface $rememberMeHandler,
         private UserCheckerInterface $userChecker,
         private string $firewallName,
         private ?RequestStack $requestStack = null,
@@ -47,7 +47,7 @@ final readonly class ProgrammaticLogin
         }
         $this->tokenStorage->setToken($token);
         if ($rememberMe) {
-            $this->rememberMeHandler->createRememberMeCookie($user);
+            $this->rememberMeHandler?->createRememberMeCookie($user);
         }
     }
 }

@@ -4,6 +4,7 @@ namespace Druidvav\AuthBundle\Routing;
 
 use Druidvav\AuthBundle\Controller\AccountController;
 use Druidvav\AuthBundle\Controller\AccountDeletionController;
+use Druidvav\AuthBundle\Controller\BadgeController;
 use Druidvav\AuthBundle\Controller\LoginController;
 use Druidvav\AuthBundle\Controller\OAuthController;
 use Druidvav\AuthBundle\Controller\PasskeyController;
@@ -21,12 +22,16 @@ final readonly class AuthRouteLoader
         private bool $passkeyRegistration = false,
         private bool $registrationEnabled = true,
         private bool $emailEnabled = true,
+        private bool $badge = false,
     ) {
     }
 
     public function __invoke(Loader $loader): RouteCollection
     {
         $routes = $loader->import(LoginController::class, 'attribute');
+        if ($this->badge) {
+            $routes->addCollection($loader->import(BadgeController::class, 'attribute'));
+        }
         if ($this->emailEnabled) {
             $routes->addCollection($loader->import(RecoveryController::class, 'attribute'));
         }

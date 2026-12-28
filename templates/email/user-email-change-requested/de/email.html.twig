@@ -1,0 +1,14 @@
+{% extends "email/email.html.twig" %}
+
+{% block body %}
+    {% set confirmation_url = url('user-account-confirm-email', {id: user.id, email: new_email, token: token.token, _locale: 'de'}) %}
+    {% if utm_params|default('') %}
+        {% set confirmation_url = confirmation_url ~ ('?' in confirmation_url ? '&' : '?') ~ utm_params %}
+    {% endif %}
+
+    <h3>Neue E-Mail-Adresse bestätigen</h3>
+    <p>Bestätigen Sie {{ new_email }} als neue E-Mail-Adresse für Ihr Konto bei {{ email_context.projectName }}.</p>
+    <p><a href="{{ confirmation_url }}" class="btn-primary">E-Mail-Änderung bestätigen</a></p>
+    <p>Dieser Link ist bis {{ token.expirationTime|date('d.m.Y H:i', 'UTC') }} (UTC) gültig.</p>
+    <p>Wenn Sie diese Änderung nicht angefordert haben, können Sie diese E-Mail ignorieren.</p>
+{% endblock %}

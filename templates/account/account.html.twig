@@ -3,6 +3,13 @@
 {% block body %}
     <div class="container pt-4 pb-5">
         <h1 class="mb-4">{{ 'page_account.page_title'|trans({ '%email%': app.user.email }, 'auth') }}</h1>
+        {% if not fully_authenticated %}
+            <div class="alert alert-info">
+                <a href="{{ path('user-login', { _target_path: path(account_route) }) }}">
+                    {{ 'page_account.sign_in_to_manage_security'|trans([], 'auth') }}
+                </a>
+            </div>
+        {% endif %}
         <div class="row">
             <div class="col-md-6">
                 {% if email_enabled %}
@@ -17,13 +24,6 @@
                 <div class="card mb-3">
                     <div class="card-header">{{ 'page_account.setup_title'|trans([], 'auth') }}</div>
                     <div class="card-body">
-                        {% if email_enabled and password_form is null and not fully_authenticated %}
-                            <p>
-                                <a href="{{ path('user-login', { _target_path: path(account_route) }) }}">
-                                    {{ 'page_account.sign_in_to_change_email'|trans([], 'auth') }}
-                                </a>
-                            </p>
-                        {% endif %}
                         {{ form(account_form) }}
                     </div>
                 </div>

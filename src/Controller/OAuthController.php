@@ -156,6 +156,11 @@ class OAuthController extends AbstractController
             return $this->oauthFailure($title, 'error_invalid_state', flash: $flash);
         }
 
+        if (null !== $oauthState->userId
+            && $this->isGranted('IS_AUTHENTICATED_REMEMBERED') && !$this->isGranted('IS_AUTHENTICATED_FULLY')) {
+            return $this->oauthFailure($title, 'error_invalid_link', $this->accountRoute, flash: $flash);
+        }
+
         $requestToken = $oauthState->requestToken;
         if (null !== $requestToken && !$this->continuation?->isPendingRequest($requestToken)) {
             return $this->oauthFailure($title, 'error_invalid_state', flash: $flash);

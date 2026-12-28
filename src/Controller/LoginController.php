@@ -11,6 +11,7 @@ use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Authentication\AuthenticationUtils;
 use Symfony\Contracts\Translation\TranslatorInterface;
@@ -28,20 +29,33 @@ final class LoginController extends AbstractController
         private readonly bool $passkeyLogin = false,
         private readonly bool $registrationEnabled = true,
         private readonly bool $emailEnabled = true,
+        private readonly bool $badgeLogin = false,
+        private readonly bool $rememberMe = true,
     ) {
     }
 
     #[Route(path: '/login', name: 'user-login', methods: ['GET'])]
     public function login(Request $request): Response
     {
+        $headers = $this->badgeLogin ? ['Cache-Control' => 'no-store, private', 'X-Frame-Options' => 'DENY'] : [];
         $this->loginTarget->remember($request);
         if ($this->security->isGranted('IS_AUTHENTICATED_FULLY')) {
-            $target = $this->loginTarget->consume($request);
+            $target = $this->loginTarget->consume($request) ?? $this->generateUrl($this->successRoute);
+            if ($this->badgeLogin) {
+                // An explicit fragment prevents the browser from inheriting the scanned URL's fragment.
+                [$path, $fragment] = array_pad(explode('#', $target, 2), 2, '');
+                $target = $path . '#' . (str_starts_with($fragment, 'badge=') ? '' : $fragment);
+            }
 
-            return $target === null ? $this->redirectToRoute($this->successRoute) : $this->redirect($target);
+            return new RedirectResponse($target, headers: $headers);
         }
 
         $this->pageMetadata?->addTitle($this->translator->trans('page_login.page_title', [], 'auth'));
+
+        $badgeErrors = [];
+        if ($this->badgeLogin && $request->hasSession() && $request->getSession() instanceof FlashBagAwareSessionInterface) {
+            $badgeErrors = $request->getSession()->getFlashBag()->get('badge_error');
+        }
 
         return $this->render('@DvAuth/auth/login.html.twig', [
             'error' => $this->authenticationUtils->getLastAuthenticationError(),
@@ -51,7 +65,11 @@ final class LoginController extends AbstractController
             'passkey_login' => $this->passkeyLogin,
             'registration_enabled' => $this->emailEnabled && $this->registrationEnabled,
             'email_enabled' => $this->emailEnabled,
-        ]);
+            'badge_login' => $this->badgeLogin,
+            'badge_errors' => $badgeErrors,
+            'badge_auto_submit' => $request->headers->get('Sec-Fetch-Site') === 'none',
+            'remember_me' => $this->rememberMe,
+        ], new Response(headers: $headers));
     }
 
     #[Route(path: '/check', name: 'user-login-check', methods: ['POST'])]

@@ -117,10 +117,9 @@ page_account:
   oauth_connect_button: Connect
   oauth_connected: Connected
   oauth_not_connected: Not connected
-  oauth_sign_in_to_manage: Sign in again to manage connected accounts
   oauth_unlink: Unlink %name%
   password_required_for_email: Enter your current password to change your email address.
-  sign_in_to_change_email: Sign in again to change your email address
+  sign_in_to_manage_security: Sign in again to manage account security.
   error_current_password: Enter your correct current password.
   error_blocked: You cannot change your email address or password in this session.
   message_settings_saved: Account settings saved.
@@ -150,7 +149,6 @@ passkey:
   created: 'Added %date%'
   last_used: 'Last used %date%'
   empty: No passkeys added.
-  sign_in_again: Sign in again to add or remove passkeys.
   error: The passkey could not be used. Try again.
   error_too_many_attempts: Too many sign-in attempts. Try again later.
   error_remove: The passkey could not be removed.
@@ -158,3 +156,8 @@ passkey:
   removed: Passkey removed.
   unsupported: Passkey registration requires a browser with passkey support.
   add_unsupported: Adding a passkey requires a browser with passkey support.
+
+badge:
+  label: Badge
+  invalid: This badge is invalid or no longer active.
+  too_many_attempts: Too many sign-in attempts. Try again later.

@@ -42,8 +42,14 @@ use Symfony\Component\Routing\Generator\UrlGenerator;
 use Symfony\Component\Routing\Matcher\UrlMatcher;
 use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\Route;
+use Symfony\Component\Security\Core\Authentication\AuthenticationTrustResolver;
+use Symfony\Component\Security\Core\Authentication\Token\RememberMeToken;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
+use Symfony\Component\Security\Core\Authorization\AccessDecisionManager;
+use Symfony\Component\Security\Core\Authorization\AuthorizationChecker;
+use Symfony\Component\Security\Core\Authorization\Voter\AuthenticatedVoter;
+use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Symfony\Component\Security\Csrf\CsrfTokenManager;
 use Symfony\Component\Security\Csrf\TokenStorage\SessionTokenStorage;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
@@ -193,16 +199,12 @@ $twig->addGlobal('app', ['user' => $user]);
 
 $storage = new TokenStorage();
 $storage->setToken(new UsernamePasswordToken($user, 'public', $user->getRoles()));
-$authorization = new class {
-    public bool $fullyAuthenticated = true;
-
-    public function isGranted(string $attribute, mixed $subject = null): bool
-    {
-        return $attribute === 'IS_AUTHENTICATED_FULLY' && $this->fullyAuthenticated;
-    }
-};
+$authorization = new AuthorizationChecker($storage, new AccessDecisionManager([
+    new AuthenticatedVoter(new AuthenticationTrustResolver()),
+]));
 $container = new Container();
 $container->set('security.token_storage', $storage);
+$container->set('router', $generator);
 $container->set('security.authorization_checker', $authorization);
 $container->set('form.factory', $forms);
 $container->set('security.csrf.token_manager', $csrf);
@@ -223,7 +225,9 @@ expectException(BadRequestHttpException::class, fn () => $controller->account($u
 check($user->getFullName() === 'Updated name', 'The rejected request changed the profile name.');
 
 $invalidCsrf = Request::create($confirmUrl, 'POST', ['_token' => 'invalid']);
-expectException(AccessDeniedHttpException::class, fn () => $controller->confirmEmail($invalidCsrf, '15', 'test-token'), 'Email confirmation accepted invalid CSRF.');
+$storage->setToken(null);
+expectException(AccessDeniedHttpException::class, fn () => $controller->confirmEmail($invalidCsrf, '15', 'test-token'), 'Public email confirmation accepted invalid CSRF.');
+$storage->setToken(new UsernamePasswordToken($user, 'public', $user->getRoles()));
 
 $profile = Request::create($profilePath);
 $html = $controller->account($profile)->getContent();
@@ -272,14 +276,17 @@ check($form->isSubmitted() && !$form->isValid() && $user->getEmail() === 'accoun
 );
 
 $user->password = null;
-$authorization->fullyAuthenticated = false;
+$storage->setToken(new RememberMeToken($user, 'public'));
 $html = $withoutEmail->account($profile)->getContent();
-check(!str_contains($html, '/user/password-reset') && !str_contains($html, '/user/login?_target_path='),
-    'The passwordless profile offered a mail flow with mail disabled.',
+$reauthentication = $generator->generate('user-login', ['_target_path' => $profilePath]);
+check(str_contains($html, $reauthentication)
+    && str_contains($html, $translator->trans('page_account.sign_in_to_manage_security', [], 'auth'))
+    && !str_contains($html, '/user/password-reset'),
+    'The remembered profile with email disabled did not offer reauthentication.',
 );
 expectException(NotFoundHttpException::class, fn () => $withoutEmail->confirmEmail($confirm, '15', 'test-token'), 'Email confirmation was available with mail disabled.');
 $user->emailConfirmed = true;
-$authorization->fullyAuthenticated = true;
+$storage->setToken(new UsernamePasswordToken($user, 'public', $user->getRoles()));
 
 $oauthRoutes = loadAuthRoutes(oauth: true);
 $oauthRoutes->addPrefix('/{_locale}/user');
@@ -360,11 +367,33 @@ check(str_contains($html, '/hy/user/unlink/43') && str_contains($html, '/hy/user
 
 $repository->links = [$link];
 $user->password = null;
-$authorization->fullyAuthenticated = false;
+$storage->setToken(new RememberMeToken($user, 'public'));
 $html = $controller->account($profile)->getContent();
-check(str_contains($html, '/hy/user/login?_target_path=') && str_contains($html, 'Կրկին մուտք գործեք'), 'A remembered passwordless user was not offered reauthentication.');
-check(str_contains($html, 'fa-brands fa-apple fs-5') && str_contains($html, 'Կապակցված չէ'), 'A remembered user could not see the unlinked Apple provider.');
-check(!str_contains($html, '/user/unlink/') && !str_contains($html, '/oauth/apple/link'), 'A remembered user could manage OAuth providers.');
+check(str_contains($html, $reauthentication) && str_contains($html, 'Կրկին մուտք գործեք'), 'A remembered passwordless user was not offered reauthentication.');
+
+$user->password = 'stored-password-hash';
+$html = $controller->account($profile)->getContent();
+check(str_contains($html, 'name="account_form[fullName]"')
+    && substr_count($html, $reauthentication) === 1,
+    'A remembered session did not show profile editing and a single sign-in prompt.',
+);
+foreach (['account_form[email]', 'password_change_form', 'Google profile', '/user/unlink/', '/oauth/apple/link', '/user/password-reset', '/user/confirm/resend'] as $control) {
+    check(!str_contains($html, $control), 'A remembered session showed an account security control.');
+}
+$forgedPassword = Request::create($profilePath, 'POST', ['password_change_form' => ['checkPassword' => 'fixture']]);
+expectException(AccessDeniedException::class, fn () => $controller->account($forgedPassword), 'A remembered session could submit a password change.');
+$forgedEmail = Request::create($profilePath, 'POST', [
+    'account_form' => ['fullName' => $user->getFullName(), 'email' => 'forged@example.com', '_token' => $csrf->getToken('account_form')->getValue()],
+]);
+$response = $controller->account($forgedEmail);
+check($response->getStatusCode() === Response::HTTP_UNPROCESSABLE_ENTITY && $user->getEmail() === 'account@example.com', 'A remembered session could inject an email through the profile form.');
+$signedPost = Request::create($confirmUrl, 'POST', ['_token' => $csrf->getToken('user-account-confirm-email')->getValue()]);
+foreach ([$confirm, $signedPost] as $request) {
+    $response = $controller->confirmEmail($request, '15', 'test-token');
+    check($response->getStatusCode() === Response::HTTP_SEE_OTHER && $response->getTargetUrl() === '/hy/user/login',
+        'A remembered session did not redirect to login without carrying the signed URL.',
+    );
+}
 
 $generator = new UrlGenerator($routes, $context);
 $confirmationView = [

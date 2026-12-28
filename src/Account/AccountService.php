@@ -68,10 +68,11 @@ final readonly class AccountService
 
                     $message = null;
                     if ($this->mailer !== null && $email !== mb_strtolower($user->getEmail(), 'UTF-8')) {
+                        if (!$fullyAuthenticated) {
+                            throw new AccessDeniedException();
+                        }
                         if ($user->getPassword() !== null) {
                             $this->requireCurrentPassword($user, $currentPassword);
-                        } elseif (!$fullyAuthenticated) {
-                            throw new AccessDeniedException();
                         }
                         if ($this->repository->findByEmail($email) !== null) {
                             throw new EmailAlreadyUsedException();

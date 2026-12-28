@@ -43,10 +43,6 @@
                 {{ 'passkey.add'|trans([], 'auth') }}
             </button>
             <p class="text-secondary mt-3 mb-0" data-passkey-unsupported>{{ 'passkey.add_unsupported'|trans([], 'auth') }}</p>
-        {% elseif passkey_needs_full_login %}
-            <a class="d-inline-block mt-3" href="{{ path('user-login', { _target_path: path(account_route) }) }}">
-                {{ 'passkey.sign_in_again'|trans([], 'auth') }}
-            </a>
         {% endif %}
     </div>
 </div>

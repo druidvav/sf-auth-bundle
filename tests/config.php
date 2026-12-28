@@ -6,6 +6,7 @@ use Druidvav\AuthBundle\Account\AccountService;
 use Druidvav\AuthBundle\Command\DeleteDueAccountsCommand;
 use Druidvav\AuthBundle\Controller\AccountController;
 use Druidvav\AuthBundle\Controller\AccountDeletionController;
+use Druidvav\AuthBundle\Controller\BadgeController;
 use Druidvav\AuthBundle\Controller\LoginController;
 use Druidvav\AuthBundle\Controller\OAuthController;
 use Druidvav\AuthBundle\Controller\PasskeyController;
@@ -36,6 +37,7 @@ use Druidvav\AuthBundle\Registration\RegistrationService;
 use Druidvav\AuthBundle\Repository\UserOAuthRepository;
 use Druidvav\AuthBundle\Repository\UserPasskeyRepository;
 use Druidvav\AuthBundle\Routing\AuthRouteLoader;
+use Druidvav\AuthBundle\Security\BadgeAuthenticator;
 use Druidvav\AuthBundle\Security\LoginSuccessHandler;
 use Druidvav\AuthBundle\Security\LoginTarget;
 use Druidvav\AuthBundle\Security\PasskeyAuthenticator;
@@ -58,6 +60,7 @@ use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\MemcachedStore;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 use Symfony\Component\RateLimiter\Storage\CacheStorage;
+use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
 use Symfony\Component\Security\Http\Session\SessionAuthenticationStrategyInterface;
 
 require __DIR__ . '/bootstrap.php';
@@ -576,5 +579,72 @@ $noMailCsrfContainer->registerExtension($extension);
 $noMailCsrfContainer->loadFromExtension('dv_auth', $webWithoutEmail);
 $extension->prepend($noMailCsrfContainer);
 check($noMailCsrfContainer->getExtensionConfig('framework') === [], 'Authentication without DvEmailBundle prepended mail CSRF configuration.');
+
+$badgeConfig = ['badge' => ['provider' => ' app.badge_provider ']];
+$passwordWebConfig = $providerConfig + ['firewall' => 'main', 'success_route' => 'homepage'];
+$passwordWeb = loadConfig($passwordWebConfig, emailBundleRegistered: false);
+check($passwordWeb->hasDefinition(LoginController::class), 'Password login requires shared storage.');
+check(!$passwordWeb->hasDefinition('dv_auth.limiter_storage'), 'Password login registered shared limiter storage.');
+
+$badgeWebConfig = $passwordWebConfig + $badgeConfig;
+$badgeWeb = loadConfig($badgeWebConfig, emailBundleRegistered: false);
+checkReference($badgeWeb->getDefinition(BadgeAuthenticator::class)->getArgument('$provider'), 'app.badge_provider');
+checkReference($badgeWeb->getDefinition(BadgeAuthenticator::class)->getArgument('$limiter'), 'limiter.badge_login');
+check($badgeWeb->getDefinition(BadgeController::class)->hasTag('controller.service_arguments'), 'Badge controller service tags are incomplete.');
+check($badgeWeb->getDefinition(LoginController::class)->getArgument('$badgeLogin') === true, 'Badge login was hidden.');
+check($badgeWeb->getDefinition(AuthRouteLoader::class)->getArgument('$badge') === true, 'Route loader did not receive the badge setting.');
+check(!$badgeWeb->hasDefinition('dv_auth.lock_store') && !$badgeWeb->hasDefinition('dv_auth.limiter_storage'), 'Badge configuration registered shared storage.');
+expectException(InvalidConfigurationException::class, fn () => loadConfig($badgeWebConfig + ['cache_pool' => 'cache.app'], emailBundleRegistered: false), 'Incomplete shared storage configuration was accepted.');
+expectException(InvalidConfigurationException::class, fn () => loadConfig($badgeWebConfig + ['oauth' => $controllerConfig], emailBundleRegistered: false), 'OAuth was enabled without shared storage.');
+expectException(InvalidConfigurationException::class, fn () => loadConfig($badgeWebConfig + ['passkey' => $passkeyConfig + ['allow_linking' => true]], emailBundleRegistered: false), 'Passkeys were enabled without shared storage.');
+expectException(InvalidConfigurationException::class, fn () => loadConfig($badgeWebConfig + ['email' => $emailConfig]), 'Email was enabled without shared storage.');
+check($recovery->getDefinition(LoginController::class)->getArgument('$badgeLogin') === false, 'Badge login is enabled by default.');
+check(!$recovery->hasDefinition(BadgeAuthenticator::class) && !$recovery->hasDefinition(BadgeController::class), 'Disabled badge login registered a service.');
+expectException(InvalidConfigurationException::class, fn () => loadConfig($providerConfig + $badgeConfig), 'Badge login was accepted without web authentication.');
+expectException(InvalidConfigurationException::class, fn () => loadConfig(array_replace($badgeWebConfig, ['badge' => []]), emailBundleRegistered: false), 'Badge login was accepted without a provider.');
+
+$badgeRoute = loadAuthRoutes(badge: true)->get(BadgeAuthenticator::ROUTE);
+check($badgeRoute?->getPath() === '/login/badge' && $badgeRoute->getMethods() === ['POST'], 'Badge login route did not match POST /login/badge.');
+check(loadAuthRoutes()->get(BadgeAuthenticator::ROUTE) === null, 'Disabled badge login registered a route.');
+
+$firewalls = loadSecurityConfig($passkeyLinking + $badgeConfig, $securityConfig, [
+    'firewalls' => ['main' => ['custom_authenticators' => ['app.authenticator', BadgeAuthenticator::class]]],
+])['firewalls'];
+check(array_keys($firewalls) === ['dev', 'other', 'main'], 'Badge login changed firewall order.');
+check(!isset($firewalls['other']['custom_authenticators']), 'Badge login was registered on an unrelated firewall.');
+check($firewalls['main']['custom_authenticators'] === ['app.authenticator', BadgeAuthenticator::class, PasskeyAuthenticator::class], 'Badge login did not preserve or deduplicate custom authenticators.');
+check($firewalls['main']['entry_point'] === 'form_login', 'Badge login displaced the login form as the entry point.');
+expectException(InvalidConfigurationException::class, fn () => loadSecurityConfig($badgeWebConfig, $securityConfig, [
+    'firewalls' => ['main' => ['stateless' => true]],
+]), 'Badge login was enabled on a stateless firewall.');
+
+$framework = new FrameworkExtension();
+$badgeWeb->setParameter('kernel.debug', false);
+$badgeWeb->registerExtension($framework);
+$badgeWeb->registerExtension($extension);
+$badgeWeb->loadFromExtension('dv_auth', $badgeWebConfig);
+$badgeWeb->loadFromExtension('framework', ['rate_limiter' => [
+    'badge_login' => ['cache_pool' => 'app.badge_cache'],
+    'other' => ['policy' => 'no_limit'],
+]]);
+$extension->prepend($badgeWeb);
+$frameworkConfigs = $badgeWeb->getExtensionConfig('framework');
+$limiters = (new Processor())->processConfiguration($framework->getConfiguration($frameworkConfigs, $badgeWeb), $frameworkConfigs)['rate_limiter']['limiters'];
+check($limiters['badge_login']['policy'] === 'fixed_window' && $limiters['badge_login']['limit'] === 30 && $limiters['badge_login']['interval'] === '1 minute', 'Badge limiter defaults are incorrect.');
+check($limiters['badge_login']['cache_pool'] === 'app.badge_cache' && isset($limiters['other']), 'Badge limiter did not preserve host framework rate limiter configuration.');
+
+$bundle = new DvAuthBundle();
+$badgeWeb->register('security.authenticator.remember_me_handler.other');
+$bundle->process($badgeWeb);
+check($badgeWeb->getDefinition(LoginController::class)->getArgument('$rememberMe') === false, 'Login displayed remember-me from an unrelated firewall.');
+$badgeWeb->register('security.authenticator.remember_me_handler.main');
+$bundle->process($badgeWeb);
+check($badgeWeb->getDefinition(LoginController::class)->getArgument('$rememberMe') === true, 'Login hid configured remember-me.');
+
+$tokenStorage = new TokenStorage();
+$login = new ProgrammaticLogin($tokenStorage, null, new UserChecker(), 'main');
+$user = new TestUser();
+$login->authenticate($user, rememberMe: true);
+check($tokenStorage->getToken()?->getUser() === $user, 'Programmatic login failed without a remember-me handler.');
 
 echo "Auth configuration checks passed.\n";

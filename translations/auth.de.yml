@@ -1,0 +1,160 @@
+page_oauth_link:
+  message_success: "Ihr Konto bei %service% wurde verknüpft."
+  message_removed: Die Kontoverknüpfung wurde aufgehoben.
+  error: "Die Verbindung mit %service% ist fehlgeschlagen."
+  error_no_token: "Fehler #001."
+  error_connection: "Fehler #002."
+  error_empty_info: "Fehler #003."
+  error_reg_without_email: "Der Anbieter hat keine E-Mail-Adresse übermittelt. Registrieren Sie sich mit E-Mail-Adresse und Passwort."
+  error_empty_id: "Fehler #005."
+  error_no_user: "Fehler #006."
+  error_another_user: "Ihr Konto bei %service% ist bereits mit einem anderen Benutzerkonto verknüpft."
+  error_invalid_link: "Melden Sie sich erneut an und starten Sie die Verknüpfung in Ihrem Profil."
+  error_invalid_state: "Die Anfrage ist abgelaufen oder ungültig. Starten Sie den Vorgang erneut."
+  error_start: "Versuchen Sie es in Kürze erneut."
+  error_email_not_verified: "Melden Sie sich wie gewohnt an und verknüpfen Sie den Anbieter in Ihrem Profil."
+
+fields:
+  password_current: Aktuelles Passwort
+  full_name: Vollständiger Name
+  email: E-Mail-Adresse
+  password_new: Neues Passwort
+  password_repeat: (wiederholen)
+  password: Passwort
+
+message:
+  email_unconfirmed: >-
+    Ihre E-Mail-Adresse wurde noch nicht bestätigt. Prüfen Sie Ihren Posteingang oder %link_start%fordern Sie eine neue Bestätigungs-E-Mail an%link_end%.
+
+action:
+  save: Speichern
+  continue: Weiter
+  to_website: Zur Startseite
+  login: Anmelden
+  login_google: Mit Google anmelden
+  login_apple: Mit Apple anmelden
+  register: Konto erstellen
+  reset_password: Passwort vergessen?
+  switch_account: Mit einem anderen Konto anmelden
+
+page_login:
+  page_title: Anmelden
+  security_check_title: Passwort eingeben
+  security_check_desc: Geben Sie Ihr Passwort erneut ein, um fortzufahren.
+  remember_me: Angemeldet bleiben
+
+page_register:
+  page_title: Neues Konto
+  error_email_already_registered: Diese E-Mail-Adresse ist bereits registriert.
+  error_too_many_attempts: Zu viele Registrierungsversuche. Versuchen Sie es später erneut.
+
+page_register_result:
+  page_title_success: Ihr Konto wurde erstellt
+  page_title_error: Fehler bei der Registrierung
+  title_success: Registrierung erfolgreich
+  title_noemail: Ihr Konto wurde erstellt, aber die E-Mail konnte nicht gesendet werden
+  title_error: Registrierung fehlgeschlagen
+  success_body_1: Sie haben sich erfolgreich registriert.
+  success_body_2: >-
+    Wir haben Ihnen eine Bestätigungs-E-Mail gesendet. Prüfen Sie Ihren Posteingang und Ihren Spamordner.
+    Wenden Sie sich an unseren Support, wenn die E-Mail fehlt.
+  noemail_body_2: >-
+    Wir konnten Ihre Bestätigungs-E-Mail nicht senden. Unser Team wurde benachrichtigt.
+  error_body: Die Registrierung ist fehlgeschlagen. Unser Team wurde benachrichtigt.
+
+page_password_reset:
+  page_title: Passwort zurücksetzen
+  description: Geben Sie Ihre E-Mail-Adresse ein. Wir senden Ihnen einen Link zum Zurücksetzen Ihres Passworts.
+  submit: Link anfordern
+  message_success: Wenn sich ein Konto mit dieser E-Mail-Adresse wiederherstellen lässt, senden wir Ihnen eine E-Mail zum Zurücksetzen des Passworts.
+  error_too_many_attempts: Zu viele Anfragen zum Zurücksetzen des Passworts. Versuchen Sie es später erneut.
+
+page_password_set:
+  page_title: Passwort zurücksetzen
+  description: Legen Sie ein neues Passwort fest.
+  submit: Neues Passwort speichern
+  message_success: Ihr Passwort wurde geändert. Sie können sich jetzt anmelden.
+  error_internal: Das Passwort konnte nicht gespeichert werden. Versuchen Sie es später erneut.
+  error_invalid_code: Dieser Link ist ungültig. Fordern Sie einen neuen Link an.
+
+page_confirm:
+  page_title: E-Mail-Adresse bestätigen
+  resend: Bestätigungs-E-Mail erneut senden
+  message_sent: "Wir haben Anweisungen zur Bestätigung an %email% gesendet."
+  message_success: Ihre E-Mail-Adresse wurde bestätigt.
+  error_too_many_attempts: Zu viele Bestätigungsversuche. Versuchen Sie es morgen erneut.
+  error_invalid_code: Dieser Bestätigungslink ist ungültig. Fordern Sie einen neuen Link an, wenn Ihre E-Mail-Adresse noch nicht bestätigt ist.
+  error_internal: Die E-Mail-Adresse konnte nicht bestätigt werden. Versuchen Sie es später erneut.
+
+page_message:
+  success_title: Erfolgreich
+  error_title: Fehler
+
+page_remove:
+  title: Konto löschen
+  body: >-
+    Ihr Konto wird sieben Tage nach Ihrer Anfrage automatisch gelöscht.
+    Bis dahin können Sie die Löschung abbrechen. Nach der Löschung lässt sich das Konto nicht wiederherstellen.
+  btn_remove: Konto löschen
+  btn_cancel: Löschung abbrechen
+  message_scheduled: Ihr Konto wird in sieben Tagen gelöscht.
+  message_canceled: Die Löschung Ihres Kontos wurde abgebrochen.
+
+page_account:
+  page_title: "Konto %email%"
+  navigation: Mein Profil
+  setup_title: Kontoeinstellungen
+  change_password_title: Passwort ändern
+  set_password: Passwort festlegen
+  set_password_by_email: Link zum Festlegen eines Passworts anfordern
+  confirm_email_to_set_password: Bestätigen Sie Ihre E-Mail-Adresse, um ein Passwort festzulegen
+  remove_account: Sie können %link_start%Ihr Konto dauerhaft löschen%link_end%.
+  oauth_title: Verknüpfte Konten
+  oauth_connect: "%service% verknüpfen"
+  oauth_connect_button: Verknüpfen
+  oauth_connected: Verknüpft
+  oauth_not_connected: Nicht verknüpft
+  oauth_unlink: "Verknüpfung mit %name% aufheben"
+  password_required_for_email: Geben Sie Ihr aktuelles Passwort ein, um Ihre E-Mail-Adresse zu ändern.
+  sign_in_to_manage_security: Melden Sie sich erneut an, um die Sicherheitseinstellungen Ihres Kontos zu verwalten.
+  error_current_password: Geben Sie Ihr korrektes aktuelles Passwort ein.
+  error_blocked: In dieser Sitzung können Sie Ihre E-Mail-Adresse oder Ihr Passwort nicht ändern.
+  message_settings_saved: Die Kontoeinstellungen wurden gespeichert.
+  message_password_changed: Ihr Passwort wurde geändert.
+  error_email_not_sent: Die Kontoeinstellungen wurden gespeichert, aber die Bestätigungs-E-Mail konnte nicht gesendet werden. Versuchen Sie es erneut.
+  message_email_change_requested: "Wir haben einen Bestätigungslink an %email% gesendet. Ihre bisherige E-Mail-Adresse bleibt gültig, bis Sie die neue bestätigt haben."
+
+page_account_confirm_email:
+  page_title: Neue E-Mail-Adresse bestätigen
+  description: "Bestätigen Sie, dass Sie die E-Mail-Adresse Ihres Kontos in %email% ändern möchten."
+  submit: E-Mail-Adresse bestätigen
+  message_success: Ihre E-Mail-Adresse wurde geändert und bestätigt.
+  error_invalid_link: Der Link ist ungültig oder abgelaufen. Fordern Sie die Änderung in Ihrem Profil erneut an.
+
+passkey:
+  title: Passkeys
+  login: Mit einem Passkey anmelden
+  register: Mit einem Passkey registrieren
+  registration_title: Mit einem Passkey registrieren
+  add: Passkey hinzufügen
+  add_submit: Hinzufügen
+  cancel: Abbrechen
+  close: Schließen
+  remove: "Passkey %name% entfernen"
+  name: Name des Passkeys
+  default_name: Mein Passkey
+  created: "Hinzugefügt am %date%"
+  last_used: "Zuletzt verwendet am %date%"
+  empty: Es sind noch keine Passkeys vorhanden.
+  error: Der Passkey konnte nicht verwendet werden. Versuchen Sie es erneut.
+  error_too_many_attempts: Zu viele Anmeldeversuche. Versuchen Sie es später erneut.
+  error_remove: Der Passkey konnte nicht entfernt werden.
+  added: Der Passkey wurde hinzugefügt.
+  removed: Der Passkey wurde entfernt.
+  unsupported: Für die Registrierung mit einem Passkey benötigen Sie einen Browser, der Passkeys unterstützt.
+  add_unsupported: Zum Hinzufügen eines Passkeys benötigen Sie einen Browser, der Passkeys unterstützt.
+
+badge:
+  label: Ausweis
+  invalid: Dieser Ausweis ist ungültig oder nicht mehr aktiv.
+  too_many_attempts: Zu viele Anmeldeversuche. Versuchen Sie es später erneut.

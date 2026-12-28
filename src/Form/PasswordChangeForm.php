@@ -45,7 +45,7 @@ class PasswordChangeForm extends AbstractType
                         'autocomplete' => 'new-password',
                     ],
                 ],
-                'constraints' => [new Assert\NotBlank(message: 'password_must_be_filled'), new Assert\Length(min: 6)],
+                'constraints' => [new Assert\NotBlank(message: 'password_must_be_filled'), new Assert\Length(min: 8, max: 4096)],
             ])
             ->add('save', SubmitType::class, ['label' => 'page_password_set.submit']);
     }

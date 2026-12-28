@@ -11,6 +11,7 @@ use Druidvav\PageMetadataBundle\PageMetadata;
 use Exception;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\Form\FormError;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -35,6 +36,11 @@ class RecoveryController extends AbstractController
         private readonly string $accountRoute = 'user-account',
         private readonly ?PageMetadata $pageMetadata = null,
     ) {
+    }
+
+    public static function getSubscribedServices(): array
+    {
+        return parent::getSubscribedServices() + [Security::class => Security::class];
     }
 
     #[Route(path: '/password-reset', name: 'user-password-reset', methods: ['GET', 'POST'])]
@@ -71,7 +77,12 @@ class RecoveryController extends AbstractController
     #[Route(path: '/password-reset/{id}/{token}', name: 'user-password-set', requirements: ['id' => '\\d+'], defaults: ['_dv_auth_signed_link' => true], methods: ['GET', 'POST'])]
     public function passwordSet(Request $request, string $id, string $token): Response
     {
+        if ($this->isGranted('IS_AUTHENTICATED_REMEMBERED') && !$this->isGranted('IS_AUTHENTICATED_FULLY')) {
+            return $this->redirectToRoute($this->loginRoute, status: Response::HTTP_SEE_OTHER);
+        }
+
         $this->pageMetadata?->setLinkCanonical(null);
+        $passwordRestored = false;
 
         try {
             $user = $this->recovery->getRestoreUser($id, $token);
@@ -86,7 +97,7 @@ class RecoveryController extends AbstractController
             }
 
             $this->recovery->restorePassword($user, $token, $form->get('newPassword')->getData());
-            $this->addFlash('success', $this->translator->trans('page_password_set.message_success', [], 'auth'));
+            $passwordRestored = true;
         } catch (UserNotFoundException|InvalidSignatureException|ExpiredSignatureException) {
             $this->addFlash('error', $this->translator->trans('page_password_set.error_invalid_code', [], 'auth'));
         } catch (Exception $exception) {
@@ -94,7 +105,21 @@ class RecoveryController extends AbstractController
             $this->addFlash('error', $this->translator->trans('page_password_set.error_internal', [], 'auth'));
         }
 
-        return $this->redirectToRoute($this->loginRoute);
+        $logout = null;
+        if ($passwordRestored) {
+            $security = $this->container->get(Security::class);
+            $currentUser = $security->getUser();
+            if ($currentUser instanceof AuthUserInterface && $currentUser->getId() === $user->getId()) {
+                $logout = $security->logout(false);
+            }
+            $this->addFlash('success', $this->translator->trans('page_password_set.message_success', [], 'auth'));
+        }
+
+        return new RedirectResponse(
+            $this->generateUrl($this->loginRoute),
+            Response::HTTP_SEE_OTHER,
+            $logout?->headers->all() ?? [],
+        );
     }
 
     #[Route(path: '/confirm/resend', name: 'user-confirm-resend', methods: ['POST'])]

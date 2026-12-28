@@ -1,0 +1,6 @@
+{% extends "email/email.html.twig" %}
+
+{% block body %}
+    <h3>Ihre E-Mail-Adresse wurde geändert</h3>
+    <p>Die E-Mail-Adresse für Ihr Konto bei {{ email_context.projectDomain }} lautet jetzt {{ user.email }}.</p>
+{% endblock %}

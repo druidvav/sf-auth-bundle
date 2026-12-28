@@ -1,0 +1,8 @@
+{% extends "email/email.html.twig" %}
+
+{% block body %}
+    <h3>{{ added ? 'Ein Passkey wurde zu Ihrem Konto hinzugefügt' : 'Ein Passkey wurde aus Ihrem Konto entfernt' }}</h3>
+    <p>{{ email_context.projectName }} · {{ user.email }}</p>
+    <p>Wenn Sie diese Änderung nicht vorgenommen haben, überprüfen Sie Ihre Anmeldemethoden und wenden Sie sich an unseren Support unter
+        <a href="mailto:{{ email_context.supportEmail }}">{{ email_context.supportEmail }}</a>.</p>
+{% endblock %}

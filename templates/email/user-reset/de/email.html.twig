@@ -1,0 +1,6 @@
+{% extends "email/email.html.twig" %}
+
+{% block body %}
+    <h3>Ihr Passwort wurde geändert</h3>
+    <p>Das Passwort für Ihr Konto {{ user.email }} bei {{ email_context.projectDomain }} wurde zurückgesetzt.</p>
+{% endblock %}

@@ -9,6 +9,7 @@ use Druidvav\AuthBundle\Form\RegistrationForm;
 use Druidvav\AuthBundle\Passkey\PasskeyService;
 use Druidvav\AuthBundle\Registration\RegistrationService;
 use Druidvav\AuthBundle\Routing\AuthRouteLoader;
+use Druidvav\AuthBundle\Security\BadgeAuthenticator;
 use ReflectionClass;
 use Symfony\Bundle\FrameworkBundle\Routing\AttributeRouteControllerLoader;
 use Symfony\Component\Config\FileLocator;
@@ -183,6 +184,11 @@ foreach ($operations as [$action, $csrfId]) {
     expectException(AccessDeniedException::class, $action, 'Remember-me authentication could manage passkeys.');
     $storage->setToken(new SwitchUserToken($user, 'main', $user->getRoles(), $token));
     expectException(AccessDeniedException::class, $action, 'Impersonated authentication could manage passkeys.');
+
+    $badgeToken = new RememberMeToken($user, 'main');
+    $badgeToken->setAttribute(BadgeAuthenticator::TOKEN_HASH, hash('sha256', 'fixture'));
+    $storage->setToken($badgeToken);
+    expectException(AccessDeniedException::class, $action, 'Badge authentication could manage passkeys.');
 
     $storage->setToken($token);
     $request->request->remove('_token');

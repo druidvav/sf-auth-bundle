@@ -5,8 +5,14 @@ namespace Druidvav\AuthBundle\Tests;
 use Druidvav\AuthBundle\Controller\RecoveryController;
 use Druidvav\AuthBundle\Form\PasswordResetForm;
 use Druidvav\AuthBundle\Form\PasswordResetRequestForm;
+use Druidvav\AuthBundle\Recovery\AccountRecovery;
+use Druidvav\AuthBundle\Recovery\RecoveryLimiter;
 use Druidvav\AuthBundle\Recovery\SignedAccountLinkResponseListener;
+use Druidvav\AuthBundle\Security\BadgeAuthenticator;
+use Psr\Log\NullLogger;
+use ReflectionClass;
 use ReflectionMethod;
+use Symfony\Component\DependencyInjection\Container;
 use Symfony\Component\Form\Extension\Csrf\CsrfExtension;
 use Symfony\Component\Form\Extension\HttpFoundation\HttpFoundationExtension;
 use Symfony\Component\Form\Extension\Validator\ValidatorExtension;
@@ -21,8 +27,15 @@ use Symfony\Component\HttpKernel\Event\ResponseEvent;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\Routing\Exception\MethodNotAllowedException;
 use Symfony\Component\Routing\Exception\ResourceNotFoundException;
+use Symfony\Component\Routing\Generator\UrlGenerator;
 use Symfony\Component\Routing\Matcher\UrlMatcher;
 use Symfony\Component\Routing\RequestContext;
+use Symfony\Component\Security\Core\Authentication\AuthenticationTrustResolver;
+use Symfony\Component\Security\Core\Authentication\Token\RememberMeToken;
+use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
+use Symfony\Component\Security\Core\Authorization\AccessDecisionManager;
+use Symfony\Component\Security\Core\Authorization\AuthorizationChecker;
+use Symfony\Component\Security\Core\Authorization\Voter\AuthenticatedVoter;
 use Symfony\Component\Security\Core\Exception\InvalidCsrfTokenException;
 use Symfony\Component\Security\Csrf\CsrfTokenManager;
 use Symfony\Component\Security\Csrf\SameOriginCsrfTokenManager;
@@ -30,6 +43,7 @@ use Symfony\Component\Security\Csrf\TokenStorage\SessionTokenStorage;
 use Symfony\Component\Security\Http\Attribute\IsCsrfTokenValid;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 use Symfony\Component\Security\Http\EventListener\IsCsrfTokenValidAttributeListener;
+use Symfony\Component\Translation\Translator;
 use Symfony\Component\Validator\Validation;
 
 require __DIR__ . '/bootstrap.php';
@@ -139,4 +153,31 @@ foreach (['password' => true, 'different-password' => false] as $repeat => $vali
     }
 }
 
-echo "Recovery HTTP routes, authorization attributes and forms passed.\n";
+$storage = new TokenStorage();
+$container = new Container();
+$container->set('router', new UrlGenerator($routes, new RequestContext()));
+$container->set('security.authorization_checker', new AuthorizationChecker($storage, new AccessDecisionManager([
+    new AuthenticatedVoter(new AuthenticationTrustResolver()),
+])));
+$controller = new RecoveryController(
+    new ReflectionClass(AccountRecovery::class)->newInstanceWithoutConstructor(),
+    new ReflectionClass(RecoveryLimiter::class)->newInstanceWithoutConstructor(),
+    new Translator('en'),
+    new NullLogger(),
+    'home',
+);
+$controller->setContainer($container);
+
+$user = new TestUser();
+$remembered = new RememberMeToken($user, 'main');
+$badge = new RememberMeToken($user, 'main');
+$badge->setAttribute(BadgeAuthenticator::TOKEN_HASH, hash('sha256', 'fixture'));
+foreach ([$remembered, $badge] as $token) {
+    $storage->setToken($token);
+    foreach (['GET', 'POST'] as $method) {
+        $response = $controller->passwordSet(Request::create('/password-reset/15/signed-token', $method), '15', 'signed-token');
+        check($response->isRedirect('/login') && $response->getStatusCode() === Response::HTTP_SEE_OTHER, 'Remembered recovery did not redirect to the login page without the signed token.');
+    }
+}
+
+echo "Recovery HTTP routes, authentication and forms passed.\n";

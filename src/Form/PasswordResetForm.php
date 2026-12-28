@@ -29,7 +29,7 @@ class PasswordResetForm extends AbstractType
                 'required' => false,
                 'first_options'  => [ 'label' => 'fields.password_new', 'attr' => [ 'class' => 'form-floating mb-3', 'autocomplete' => 'off', 'placeholder' => 'fields.password_new' ] ],
                 'second_options' => [ 'label' => 'fields.password_repeat', 'attr' => [ 'class' => 'form-floating mb-3', 'autocomplete' => 'off', 'placeholder' => 'fields.password_repeat' ] ],
-                'constraints' => [ new Assert\NotBlank(message: 'password_must_be_filled'), new Assert\Length(min: 6) ],
+                'constraints' => [ new Assert\NotBlank(message: 'password_must_be_filled'), new Assert\Length(min: 8, max: 4096) ],
                 'translation_domain' => 'auth',
             ])
             ->add('submit', SubmitType::class, [

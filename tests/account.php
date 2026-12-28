@@ -13,23 +13,61 @@ use Druidvav\AuthBundle\Account\EmailChangeDeliveryException;
 use Druidvav\AuthBundle\Contract\AccountRecoveryRepositoryInterface;
 use Druidvav\AuthBundle\Contract\AuthUserInterface;
 use Druidvav\AuthBundle\Contract\RegistrationUserInterface;
+use Druidvav\AuthBundle\Controller\AccountController;
+use Druidvav\AuthBundle\Controller\RecoveryController;
+use Druidvav\AuthBundle\Deletion\AccountDeletion;
 use Druidvav\AuthBundle\Email\AccountEmailFactory;
 use Druidvav\AuthBundle\Email\AccountLinkSigner;
 use Druidvav\AuthBundle\Email\AuthMailer;
 use Druidvav\AuthBundle\Email\EmailContext;
 use Druidvav\AuthBundle\Event\AccountPasswordChangedEvent;
 use Druidvav\AuthBundle\Event\AccountUpdatedEvent;
+use Druidvav\AuthBundle\Form\AccountForm;
+use Druidvav\AuthBundle\OAuth\OAuthProviders;
+use Druidvav\AuthBundle\Recovery\AccountRecovery;
 use Druidvav\AuthBundle\Recovery\AccountRecoveryState;
+use Druidvav\AuthBundle\Recovery\RecoveryLimiter;
 use Druidvav\DvEmailBundle\Message\Message;
 use Psr\Log\NullLogger;
+use ReflectionClass;
 use RuntimeException;
+use Symfony\Bundle\SecurityBundle\Security;
+use Symfony\Bundle\SecurityBundle\Security\FirewallConfig;
+use Symfony\Component\DependencyInjection\Container;
 use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\Form\AbstractTypeExtension;
+use Symfony\Component\Form\Extension\Core\Type\TextType;
+use Symfony\Component\Form\Extension\Csrf\CsrfExtension;
+use Symfony\Component\Form\Extension\HttpFoundation\HttpFoundationExtension;
+use Symfony\Component\Form\Extension\Validator\ValidatorExtension;
+use Symfony\Component\Form\FormBuilderInterface;
+use Symfony\Component\Form\Forms;
+use Symfony\Component\HttpFoundation\RedirectResponse;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\Session\Session;
+use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 use Symfony\Component\PropertyAccess\PropertyAccess;
+use Symfony\Component\Routing\Generator\UrlGenerator;
+use Symfony\Component\Routing\RequestContext;
+use Symfony\Component\Security\Core\Authentication\AuthenticationTrustResolver;
+use Symfony\Component\Security\Core\Authentication\Token\RememberMeToken;
+use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
+use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
+use Symfony\Component\Security\Core\Authorization\AccessDecisionManager;
+use Symfony\Component\Security\Core\Authorization\AuthorizationChecker;
+use Symfony\Component\Security\Core\Authorization\Voter\AuthenticatedVoter;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Symfony\Component\Security\Core\Exception\BadCredentialsException;
 use Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface;
+use Symfony\Component\Security\Csrf\CsrfTokenManager;
+use Symfony\Component\Security\Csrf\TokenStorage\SessionTokenStorage;
+use Symfony\Component\Security\Http\Event\LogoutEvent;
+use Symfony\Component\Security\Http\EventListener\CookieClearingLogoutListener;
+use Symfony\Component\Security\Http\EventListener\SessionLogoutListener;
 use Symfony\Component\Validator\Validation;
 use Symfony\Contracts\Translation\TranslatorInterface;
 use Symfony\Contracts\Translation\TranslatorTrait;
@@ -85,6 +123,7 @@ $entityManager = new class ($connection) extends EntityManager {
 };
 $user = new class extends TestUser implements RegistrationUserInterface {
     private string $fullName = '';
+    public string $phone = '';
 
     public function getFullName(): string
     {
@@ -200,7 +239,9 @@ $repository->occupiedEmail = null;
 
 check(!$account->update($user, strtoupper($oldEmail), '', false), 'Saving profile fields requested an email change.');
 check($entityManager->flushes === 1 && $events === [[AccountUpdatedEvent::class, $oldEmail, $user->getPassword()]], 'The profile update did not flush and dispatch once.');
-check($account->update($user, ' ' . strtoupper($targetEmail) . ' ', 'current-password', false), 'The email change request was rejected.');
+expectException(AccessDeniedException::class, fn () => $account->update($user, $targetEmail, 'current-password', false), 'Remembered login could change the email using a current password.');
+check($entityManager->flushes === 1 && count($events) === 1 && $message->sent === [], 'A remembered email change caused side effects.');
+check($account->update($user, ' ' . strtoupper($targetEmail) . ' ', 'current-password', true), 'The email change request was rejected.');
 [$template, $recipient, $token] = $message->sent[0];
 check($template === 'user-email-change-requested/ru' && $recipient === $targetEmail && $user->getEmail() === $oldEmail, 'The pending email was sent to the wrong recipient or changed the login.');
 
@@ -271,5 +312,128 @@ check($entityManager->flushes === $flushes + 1 && end($events)[0] === AccountUpd
 $user->password = 'stored-password-hash';
 $withoutEmail->changePassword($user, 'current-password', 'new-password');
 check($user->getPassword() === 'new-password-hash' && end($events)[0] === AccountPasswordChangedEvent::class, 'Password changes did not work with mail disabled.');
+
+// Exercise the controllers with the same isolated persistence and real Symfony logout listeners.
+$requests = new RequestStack();
+$tokens = new TokenStorage();
+$csrf = new CsrfTokenManager(storage: new SessionTokenStorage($requests));
+$forms = Forms::createFormFactoryBuilder()
+    ->addExtension(new HttpFoundationExtension())
+    ->addExtension(new ValidatorExtension(Validation::createValidator()))
+    ->addExtension(new CsrfExtension($csrf))
+    ->addTypeExtension(new class extends AbstractTypeExtension {
+        public static function getExtendedTypes(): iterable
+        {
+            return [AccountForm::class];
+        }
+
+        public function buildForm(FormBuilderInterface $builder, array $options): void
+        {
+            $builder->add('phone', TextType::class, ['required' => false, 'empty_data' => '']);
+        }
+    })
+    ->getFormFactory();
+$container = new Container();
+$container->set('form.factory', $forms);
+$container->set('request_stack', $requests);
+$container->set('router', new UrlGenerator(loadAuthRoutes(), new RequestContext()));
+$container->set('security.token_storage', $tokens);
+$container->set('security.authorization_checker', new AuthorizationChecker($tokens, new AccessDecisionManager([
+    new AuthenticatedVoter(new AuthenticationTrustResolver()),
+])));
+$container->set('security.firewall.map', new class {
+    public function getFirewallConfig(Request $request): FirewallConfig
+    {
+        return new FirewallConfig('main', 'unused');
+    }
+});
+$logoutEvents = new EventDispatcher();
+$logoutEvents->addListener(LogoutEvent::class, static function (LogoutEvent $event): void {
+    $event->setResponse(new RedirectResponse('/configured-logout-target'));
+});
+$logoutEvents->addSubscriber(new SessionLogoutListener());
+$logoutEvents->addSubscriber(new CookieClearingLogoutListener(['REMEMBERME' => ['path' => '/', 'domain' => null]]));
+$container->set('security.firewall.event_dispatcher_locator', new ServiceLocator(['main' => static fn () => $logoutEvents]));
+$container->set(Security::class, new Security($container));
+
+$change = new AccountController($withoutEmail, $translator, new OAuthProviders(), new AccountDeletion(false, null, null), 'home', emailEnabled: false);
+$change->setContainer($container);
+
+$tokens->setToken(new RememberMeToken($user, 'main'));
+$request = Request::create('/account', 'POST');
+$request->setSession(new Session(new MockArraySessionStorage()));
+$requests->push($request);
+$request->request->set('account_form', [
+    'fullName' => 'Remembered name',
+    'phone' => '+374 10 555555',
+    '_token' => $csrf->getToken('account_form')->getValue(),
+]);
+$flushes = $entityManager->flushes;
+$response = $change->account($request);
+check($response->getTargetUrl() === '/account'
+    && $entityManager->flushes === $flushes + 1
+    && $user->getFullName() === 'Remembered name'
+    && $user->phone === '+374 10 555555',
+    'A remembered session could not update the name and extended contact fields.',
+);
+$requests->pop();
+
+$recoveryService = new AccountRecovery(
+    $repository,
+    $entityManager,
+    $signer,
+    new AuthMailer($factory, $signer),
+    $passwordHasher,
+    $dispatcher,
+    new NullLogger(),
+    $translator,
+);
+$limiter = new ReflectionClass(RecoveryLimiter::class)->newInstanceWithoutConstructor();
+$recovery = new RecoveryController($recoveryService, $limiter, $translator, new NullLogger(), 'home');
+$recovery->setContainer($container);
+$message->fail = false;
+
+$unrelated = new TestUser();
+$unrelated->id = 777;
+foreach ([
+    ['password_change_form', $user, true],
+    ['password_reset_form', clone $user, true],
+    ['password_reset_form', $unrelated, false],
+    ['password_reset_form', null, false],
+] as [$formName, $sessionUser, $expectLogout]) {
+    $user->setPassword('before-password-change');
+    $token = $sessionUser === null ? null : new UsernamePasswordToken($sessionUser, 'main', $sessionUser->getRoles());
+    $tokens->setToken($token);
+
+    $request = Request::create('/ignored-by-controller', 'POST');
+    $session = new Session(new MockArraySessionStorage());
+    $session->set('session-marker', 'before');
+    $sessionId = $session->getId();
+    $request->setSession($session);
+    $requests->push($request);
+    $payload = [
+        'newPassword' => ['first' => 'new-password', 'second' => 'new-password'],
+        '_token' => $csrf->getToken($formName)->getValue(),
+    ];
+    if ($formName === 'password_change_form') {
+        $request->request->set($formName, $payload + ['checkPassword' => 'current-password']);
+        $response = $change->account($request);
+    } else {
+        $request->request->set($formName, $payload);
+        $response = $recovery->passwordSet($request, (string) $id, $signer->restore($user)->token);
+    }
+
+    check($user->getPassword() === 'new-password-hash', 'A valid password change or reset failed.');
+    check($response->getStatusCode() === Response::HTTP_SEE_OTHER && $response->getTargetUrl() === '/login', 'A password change or reset did not redirect to login.');
+    $cookies = $response->headers->getCookies();
+    if ($expectLogout) {
+        check($tokens->getToken() === null && $session->getId() !== $sessionId && !$session->has('session-marker'), 'A changed password retained its existing session.');
+        check(count($cookies) === 1 && $cookies[0]->getName() === 'REMEMBERME' && $cookies[0]->isCleared(), 'The login redirect lost the expired remember-me cookie.');
+    } else {
+        check($tokens->getToken() === $token && $session->getId() === $sessionId && $cookies === [], 'A password reset logged out an unrelated session.');
+    }
+    check(count($session->getFlashBag()->get('success')) === 1, 'Logout lost the success flash of a password change or reset.');
+    $requests->pop();
+}
 
 echo "Account changes, email confirmation and password checks passed.\n";
