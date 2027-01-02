@@ -3,6 +3,7 @@
 namespace Druidvav\AuthBundle\Entity;
 
 use DateTime;
+use DateTimeImmutable;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use Druidvav\AuthBundle\Contract\OAuthUserInterface;
@@ -33,16 +34,16 @@ abstract class AbstractUserOAuth
     #[ORM\Column(type: Types::JSON)]
     private array $accessToken;
 
-    #[ORM\Column(type: Types::DATETIME_MUTABLE)]
-    private readonly DateTime $createdTime;
+    #[ORM\Column(type: Types::DATETIME_IMMUTABLE)]
+    private readonly DateTimeImmutable $createdTime;
 
-    #[ORM\Column(type: Types::DATETIME_MUTABLE)]
-    private DateTime $updatedTime;
+    #[ORM\Column(type: Types::DATETIME_IMMUTABLE)]
+    private DateTimeImmutable $updatedTime;
 
     public function __construct()
     {
-        $this->createdTime = new DateTime();
-        $this->updatedTime = new DateTime();
+        $this->createdTime = new DateTimeImmutable();
+        $this->updatedTime = new DateTimeImmutable();
     }
 
     public function getId(): ?int
@@ -124,19 +125,19 @@ abstract class AbstractUserOAuth
 
     public function getCreatedTime(): DateTime
     {
-        return $this->createdTime;
+        return DateTime::createFromImmutable($this->createdTime);
     }
 
     public function setUpdatedTime(DateTime $updatedTime): static
     {
-        $this->updatedTime = $updatedTime;
+        $this->updatedTime = DateTimeImmutable::createFromMutable($updatedTime);
 
         return $this;
     }
 
     public function getUpdatedTime(): DateTime
     {
-        return $this->updatedTime;
+        return DateTime::createFromImmutable($this->updatedTime);
     }
 
     abstract public function setUser(OAuthUserInterface $user): static;
